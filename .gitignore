@@ -1,5 +1,12 @@
-bin/
-obj/
-.vs/
-*.user
-*.suo
+.DS_Store
+.module-cache/
+*.app/
+**/bin/
+**/obj/
+**/logs/
+**/analysis/
+*.dll
+*.exe
+*.ico
+*.zip
+__pycache__/

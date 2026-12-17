@@ -1,30 +1,15 @@
-# R1 Keyboard Emulator
+# R1 — lettore USB NFC/UHF
 
-R1 Keyboard Emulator è un’applicazione Windows Forms che usa il lettore USB R1 per leggere tag RFID UHF e NFC HF. L’app invia il codice letto al campo attivo di un altro programma come se fosse digitato da tastiera, seguito da **Invio**. Per RFID invia l’EPC. Per NFC invia l’UID preceduto da `C`.
+Questo repository separa la logica del lettore dalle interfacce delle piattaforme.
 
-## Prerequisiti
+| Branch | Contenuto |
+| --- | --- |
+| `main` | `driver/`: framing HID, comandi verificati, decodifica UID/EPC e filtro di presenza condivisi, senza API di sistema o interfaccia grafica |
+| `Mac` | Base `main` più `mac/`: trasporto IOKit, diagnostica e app AppKit |
+| `Windows` | Base `main` più `windows/`: app WinForms e integrazione con le DLL R1 del produttore |
 
-- Windows e .NET 8 SDK per compilare. Per eseguire l’app serve il runtime .NET Desktop 8 a 32 bit (x86), anche su Windows a 64 bit.
-- Un lettore R1 collegato via USB e un tag RFID UHF o NFC HF compatibile per provare la lettura.
+Le modifiche al protocollo condiviso vanno prima in `main`, poi riportate nei branch di piattaforma. La logica Windows esistente usa ancora i wrapper delle DLL del produttore; non è stata riscritta per chiamare il modulo C comune. Il modulo in `main` è già usato dal backend Mac per i frame e il filtro delle letture ripetute.
 
-## Compilazione e avvio
+Il dispositivo verificato su Mac è `Chainway R1_Desktop`, VID `2047`, PID `0301`, HID da 64 byte. Sono state verificate letture NFC Type A e UHF con tag reali. I log delle prove, gli identificativi dei tag, i binari compilati e le DLL del produttore restano fuori dal repository pubblico.
 
-In PowerShell, clona il repository, compila la soluzione in configurazione Release e avvia l’app.
-
-```powershell
-git clone https://github.com/salvobunetto/R1.git
-cd R1
-dotnet build .\R1KeyboardEmulator.sln -c Release
-& '.\bin\Release\net8.0-windows\R1KeyboardEmulator.exe'
-```
-
-Puoi anche aprire `R1KeyboardEmulator.sln` in Visual Studio con il carico di lavoro **Sviluppo desktop .NET** e avviare con **F5**. Il progetto compila per x86 e copia `hidapi.dll`, `UHFAPI.dll` e `UHFControl.dll` nella cartella di output. Tieni queste DLL accanto all’eseguibile.
-
-## Utilizzo
-
-1. Collega il lettore R1 e avvia l’app. Nella scheda **Lettura**, verifica che il lettore risulti connesso. Se viene scollegato, l’app tenta di riconnetterlo automaticamente.
-2. Seleziona **RFID (UHF)**, **NFC (HF)** o entrambe le modalità.
-3. Porta il cursore nel campo di destinazione, ad esempio in Blocco note, poi avvicina il tag al lettore. Il codice viene digitato nel campo attivo e seguito da Invio.
-4. Nell’app, usa **Copia** per copiare l’ultimo codice o **Mostra storico** per vedere ora, tipo e codice delle letture della sessione.
-
-Nella scheda **Impostazioni** puoi regolare, in millisecondi, l’intervallo tra i tentativi di lettura e il tempo durante il quale una nuova lettura dello stesso tag viene ignorata. **Reset default** ripristina i valori iniziali. Le impostazioni vengono salvate in `%APPDATA%\R1KeyboardEmulator\reader-settings.json`.
+Per il test indipendente del nucleo comune: `cc -std=c11 -Wall -Wextra -Werror driver/test_driver.c -o /tmp/r1-test && /tmp/r1-test`.
