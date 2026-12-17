@@ -4,7 +4,7 @@ La DLL .NET 8 usa lo stesso `r1-hid.exe` di WinForms. Il lettore nativo include 
 
 ## Installazione
 
-Scarica l'artefatto **R1.Retail-windows** dalla build del ramo `Windows` in GitHub Actions oppure compila da sorgente con gli strumenti Visual Studio C++ x86/x64.
+Scarica [R1.Retail-windows.zip](distribution/R1.Retail-windows.zip) e decomprimilo in una cartella. Puoi anche usare l'artefatto **R1.Retail-windows** delle build GitHub Actions sul ramo `Windows` o compilare da sorgente con gli strumenti Visual Studio C++ x86/x64.
 
 ```powershell
 dotnet build windows/Retail/R1.Retail.csproj -c Release
@@ -36,7 +36,7 @@ await reader.ConnectAsync(ReadingMode.Both);
 | Riavvio della lettura | `RestartAsync()` |
 | Disconnessione manuale | `DisconnectAsync()`. Sospende anche i tentativi automatici. |
 | Riconnessione manuale | `ReconnectAsync()`, con l'ultima modalità impostata |
-| Chiusura di Retail | Attendi `DisposeAsync()` durante la chiusura. Il helper rileva anche la terminazione del processo Retail. |
+| Chiusura di Retail | Attendi `DisposeAsync()` durante la chiusura. Il processo nativo rileva anche la terminazione del processo Retail. |
 
 `ConnectAsync` avvia i tentativi di connessione. Lo stato `Reading` conferma che il lettore è pronto. Se il lettore USB sparisce o il processo nativo termina, il client riprova finché la sessione è attiva. Le letture espongono l'UID NFC e l'EPC RFID del Core. Gli eventi sono emessi da un thread in background. Per modificare una UI, inoltrali al suo dispatcher. Evita attese sincrone dei comandi del lettore dentro un evento.
 

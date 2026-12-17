@@ -214,8 +214,13 @@ public sealed class ReaderClient : IAsyncDisposable
                     Notify(TagReceived, new TagRead(TagType.Nfc, line[4..]));
                 else if (line.StartsWith("EPC=", StringComparison.Ordinal))
                     Notify(TagReceived, new TagRead(TagType.Rfid, line[4..]));
-                else
-                    Log(LogLevel.Warning, "NativeMessage", line, owner);
+                else if (line != "HEARTBEAT")
+                {
+                    var level = line.Contains("FAILED", StringComparison.Ordinal)
+                             || line is "READER_CONNECTION_LOST" or "UHF_STOP_RESPONSE=MISSING"
+                        ? LogLevel.Warning : LogLevel.Information;
+                    Log(level, "NativeMessage", line, owner);
+                }
             }
 
             await helper.WaitForExitAsync(token).ConfigureAwait(false);
@@ -226,7 +231,7 @@ public sealed class ReaderClient : IAsyncDisposable
                 _ => ("ReaderExited", "Il processo del lettore è terminato.", ReaderState.Waiting),
             };
             Log(next == ReaderState.Busy || helper.ExitCode == 2 ? LogLevel.Warning : LogLevel.Error,
-                code, message, null, helper.ExitCode);
+                code, message, next == ReaderState.Busy ? null : owner, helper.ExitCode);
             SetState(next);
         }
         finally
