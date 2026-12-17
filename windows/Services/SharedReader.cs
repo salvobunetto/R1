@@ -87,7 +87,7 @@ internal sealed class SharedReader : IAsyncDisposable
                 if (line == "CONTINUOUS_READY")
                     showStatus("R1 connesso · lettura attiva");
                 else if (line.StartsWith("UID=", StringComparison.Ordinal))
-                    readTag("NFC", "C" + line[4..]);
+                    readTag("NFC", line[4..]);
                 else if (line.StartsWith("EPC=", StringComparison.Ordinal))
                     readTag("RFID", line[4..]);
             }

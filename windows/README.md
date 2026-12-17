@@ -1,6 +1,6 @@
 # R1 Keyboard Emulator
 
-R1 Keyboard Emulator è un’applicazione Windows Forms che usa il lettore USB R1 per leggere tag RFID UHF e NFC HF. L’app invia il codice letto al campo attivo di un altro programma come se fosse digitato da tastiera, seguito da **Invio**. Per RFID invia l’EPC. Per NFC invia l’UID preceduto da `C`.
+R1 Keyboard Emulator è un’applicazione Windows Forms che usa il lettore USB R1 per leggere tag RFID UHF e NFC HF. L’app invia il codice letto al campo attivo di un altro programma come se fosse digitato da tastiera, seguito da **Invio**. Per RFID invia l’EPC. Per NFC invia l’UID così come viene letto dal tag.
 
 ## Prerequisiti
 
