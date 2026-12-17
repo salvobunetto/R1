@@ -32,58 +32,16 @@ namespace R1KeyboardEmulator.Services
                 {
                     try
                     {
-                        if (_device.IsConnected)
-                        {
-                            if (!IsDeviceAlive())
-                            {
-                                Debug.WriteLine("R1 scollegato.");
-                                _device.Disconnect();
-                            }
-                        }
-                        else
-                        {
-                            TryReconnect();
-                        }
+                        _device.EnsureConnection(token);
                     }
                     catch (Exception ex)
                     {
-                        Debug.WriteLine("Monitor error: " + ex.Message);
+                        Debug.WriteLine("R1 monitor: " + ex.Message);
                     }
 
                     await Task.Delay(CheckIntervalMs, token);
                 }
             }, token);
-        }
-
-        private bool IsDeviceAlive()
-        {
-            try
-            {
-                return _device.Ping();
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-        private void TryReconnect()
-        {
-            Debug.WriteLine("Tentativo reconnect R1...");
-
-            try
-            {
-                if (_device.Connect())
-                {
-                    _device.StartEnabledModules();
-
-                    Debug.WriteLine("R1 riconnesso.");
-                }
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("R1 reconnect error: " + ex.Message);
-            }
         }
 
         public void Stop()
@@ -95,6 +53,7 @@ namespace R1KeyboardEmulator.Services
             }
             catch { }
 
+            _cts?.Dispose();
             _cts = null;
             _task = null;
         }

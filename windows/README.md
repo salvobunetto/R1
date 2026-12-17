@@ -12,10 +12,10 @@ R1 Keyboard Emulator è un’applicazione Windows Forms che usa il lettore USB R
 In PowerShell, clona il repository, compila la soluzione in configurazione Release e avvia l’app.
 
 ```powershell
-git clone https://github.com/salvobunetto/R1.git
+git clone --branch Windows https://github.com/salvobunetto/R1.git
 cd R1
-dotnet build .\R1KeyboardEmulator.sln -c Release
-& '.\bin\Release\net8.0-windows\R1KeyboardEmulator.exe'
+dotnet build .\windows\R1KeyboardEmulator.sln -c Release
+& '.\windows\bin\Release\net8.0-windows\R1KeyboardEmulator.exe'
 ```
 
 Puoi anche aprire `R1KeyboardEmulator.sln` in Visual Studio con il carico di lavoro **Sviluppo desktop .NET** e avviare con **F5**. Il progetto compila per x86 e copia `hidapi.dll`, `UHFAPI.dll` e `UHFControl.dll` nella cartella di output. Tieni queste DLL accanto all’eseguibile.
@@ -28,3 +28,17 @@ Puoi anche aprire `R1KeyboardEmulator.sln` in Visual Studio con il carico di lav
 4. Nell’app, usa **Copia** per copiare l’ultimo codice o **Mostra storico** per vedere ora, tipo e codice delle letture della sessione.
 
 Nella scheda **Impostazioni** puoi regolare, in millisecondi, l’intervallo tra i tentativi di lettura e il tempo durante il quale una nuova lettura dello stesso tag viene ignorata. **Reset default** ripristina i valori iniziali. Le impostazioni vengono salvate in `%APPDATA%\R1KeyboardEmulator\reader-settings.json`.
+
+In modalità NFC + RFID il lettore alterna le due radio sulla stessa connessione USB. Il segnale sonoro RFID viene richiesto alla fine della finestra di inventario, prima della lettura NFC. Con solo RFID usa il suono di sistema, così non deve fermare e riavviare l'inventario per ogni tag. Il suono di sistema è anche il ripiego quando il buzzer del lettore non risponde.
+
+Non usare l'emulatore insieme a Gestionale o Retail sullo stesso R1.
+
+## Test senza lettore
+
+Dalla radice del repository:
+
+```powershell
+dotnet run --project .\tests\windows-reader\ReaderChecks.csproj -c Release
+```
+
+Il test usa un SDK simulato: verifica il passaggio tra le modalità, la mancata sovrapposizione delle radio, il beep dopo una lettura e il recupero se il vecchio ciclo tarda a chiudersi. Per il collaudo USB, prova anche con il lettore reale nelle tre modalità, cambiando modalità a lettore collegato.
