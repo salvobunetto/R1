@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Media;
 using System.Threading;
 using System.Threading.Tasks;
 using UHFAPP;
@@ -17,12 +18,6 @@ namespace R1KeyboardEmulator.Services
         // ================================
         // CONFIG
         // ================================
-        public bool KeyboardEnabledForUHF { get; set; } = false;
-        public bool KeyboardEnabledForNFC { get; set; } = false;
-
-        public bool KeyboardAppendEnter { get; set; } = true;
-        public int KeyboardDelay { get; set; } = 5;   // ms tra i tasti
-
         public bool ForceUppercase { get; set; } = true;
 
         // Timeout dopo il quale consideriamo il TAG SPARITO (IDLE) se non vediamo più letture valide
@@ -36,10 +31,8 @@ namespace R1KeyboardEmulator.Services
         public int NfcReadBurstDelayMs { get; set; } = 3;
         public int NfcCandidateTimeoutMs { get; set; } = 80;
         public int ModuleSwitchDelayMs { get; set; } = 100;
-        public int CombinedPollIntervalMs { get; set; } = 35;
-        public bool PreferNfcWhenCombined { get; set; } = true;
-        public int CombinedNfcWindowMs { get; set; } = 160;
-        public int CombinedUhfWindowMs { get; set; } = 150;
+        public int CombinedNfcWindowMs { get; set; } = 85;
+        public int CombinedUhfWindowMs { get; set; } = 250;
         public int CombinedRfSettleMs { get; set; } = 18;
         public int UhfDrainReadLimit { get; set; } = 24;
         public int CombinedUhfDrainReadLimit { get; set; } = 10;
@@ -69,6 +62,9 @@ namespace R1KeyboardEmulator.Services
         private bool _uhfBuzzerConfigured;
         private byte? _appliedUhfPowerDbm;
         private bool _readBeepFailureLogged;
+        private bool _combinedUhfBeepPending;
+        private readonly Stopwatch _radioClock = Stopwatch.StartNew();
+        private bool _disposed;
 
         public bool IsConnected { get; private set; }
         public bool IsUhfRunning { get; private set; }
@@ -85,8 +81,8 @@ namespace R1KeyboardEmulator.Services
         // PRESENCE LOCK UHF
         // ================================
         private readonly object _uhfLock = new();
-        private readonly Dictionary<string, DateTime> _activeUhfTags = new();
-        private readonly Dictionary<string, DateTime> _recentUhfEmits = new();
+        private readonly Dictionary<string, long> _activeUhfTags = new();
+        private readonly Dictionary<string, long> _recentUhfEmits = new();
 
         // ================================
         // PRESENCE LOCK NFC
@@ -106,301 +102,182 @@ namespace R1KeyboardEmulator.Services
         // ================================
         // USB CONNECT / DISCONNECT
         // ================================
-        public bool Connect()
+        private bool Connect()
         {
-            if (IsConnected)
-                return true;
-
-            bool opened;
+            if (IsConnected) return true;
             lock (_apiLock)
             {
-                opened = _hf.OpenUsb();
-
-                if (opened)
-                {
-                    ConfigureUhfBuzzerLocked();
-                    _readBeepFailureLogged = false;
-                }
+                if (!_hf.OpenUsb()) return false;
             }
-
-            if (!opened)
-            {
-                Debug.WriteLine("R1Device → USB open FAILED.");
-                return false;
-            }
-
             IsConnected = true;
-            Debug.WriteLine("R1Device → USB CONNECTED.");
             ConnectionChanged?.Invoke(this, EventArgs.Empty);
             return true;
         }
 
-        public void Disconnect()
+        private void CloseConnectionWhenIdle()
         {
-            StopCombined();
-            StopUhf();
-            StopNfc();
-
+            if (_taskCombined is { IsCompleted: false } || _taskUhf is { IsCompleted: false } ||
+                _taskHf is { IsCompleted: false }) return;
             bool wasConnected = IsConnected;
-
-            if (IsConnected)
+            if (wasConnected)
             {
                 lock (_apiLock)
                 {
-                    try { _hf.CloseUsb(); } catch { }
+                    try { _hf.CloseUsb(); }
+                    catch (Exception ex) { Debug.WriteLine("R1 USB close: " + ex.Message); }
                 }
             }
 
-            IsConnected = false;
-            _hfRfReady = false;
-            _uhfBuzzerConfigured = false;
+            IsConnected = IsNfcRunning = IsUhfRunning = false;
+            _hfRfReady = _uhfBuzzerConfigured = _readBeepFailureLogged = _combinedUhfBeepPending = false;
             _appliedUhfPowerDbm = null;
-            _readBeepFailureLogged = false;
-            Debug.WriteLine("R1Device → USB DISCONNECTED.");
-
-            if (wasConnected)
-                ConnectionChanged?.Invoke(this, EventArgs.Empty);
+            if (wasConnected) ConnectionChanged?.Invoke(this, EventArgs.Empty);
         }
 
-        public void Dispose() => Disconnect();
-
-        public void SetUhfEnabled(bool enabled)
+        public void Dispose()
         {
             lock (_moduleLock)
             {
-                KeyboardEnabledForUHF = enabled;
-                if (UhfEnabled == enabled)
-                    return;
-
-                UhfEnabled = enabled;
-
-                if (!IsConnected)
-                    return;
-
-                RefreshModuleTasks();
-            }
-        }
-
-        public void SetNfcEnabled(bool enabled)
-        {
-            lock (_moduleLock)
-            {
-                KeyboardEnabledForNFC = enabled;
-                if (NfcEnabled == enabled)
-                    return;
-
-                NfcEnabled = enabled;
-
-                if (!IsConnected)
-                    return;
-
-                RefreshModuleTasks();
-            }
-        }
-
-        public void StartEnabledModules()
-        {
-            lock (_moduleLock)
-            {
-                if (!IsConnected)
-                    return;
-
-                RefreshModuleTasks();
-            }
-        }
-
-        private void RefreshModuleTasks()
-        {
-            bool hadUhfRunning = IsUhfRunning;
-
-            if (UhfEnabled && NfcEnabled)
-            {
+                _disposed = true;
+                StopCombined();
                 StopUhf();
                 StopNfc();
-
-                if (hadUhfRunning)
-                    Thread.Sleep(ModuleSwitchDelayMs);
-
-                StartCombined();
-                return;
+                CloseConnectionWhenIdle();
             }
-
-            StopCombined();
-
-            if (!UhfEnabled)
-                StopUhf();
-
-            if (NfcEnabled && hadUhfRunning)
-                Thread.Sleep(ModuleSwitchDelayMs);
-
-            if (NfcEnabled)
-                StartNfc();
-            else
-                StopNfc();
-
-            if (UhfEnabled)
-                StartUhf();
         }
 
-        private void StartCombined()
+        public void SetReadingMode(bool nfc, bool uhf)
         {
-            if (!IsConnected)
-                throw new InvalidOperationException("USB non connessa.");
+            lock (_moduleLock)
+            {
+                if (_disposed || (nfc == NfcEnabled && uhf == UhfEnabled)) return;
+                NfcEnabled = nfc;
+                UhfEnabled = uhf;
+                if (IsConnected && !RefreshModuleTasks()) CloseConnectionWhenIdle();
+            }
+        }
 
-            StopCombined();
+        public bool EnsureConnection(CancellationToken cancellationToken = default)
+        {
+            lock (_moduleLock)
+            {
+                if (_disposed || cancellationToken.IsCancellationRequested || !Connect()) return false;
+                if (IsReadingModeRunning() || RefreshModuleTasks()) return true;
+                CloseConnectionWhenIdle();
+                return false;
+            }
+        }
+
+        private bool IsReadingModeRunning()
+        {
+            static bool Running(Task? task, CancellationTokenSource? token)
+                => task is { IsCompleted: false } && token is { IsCancellationRequested: false };
+            return (NfcEnabled, UhfEnabled) switch
+            {
+                (true, true) => Running(_taskCombined, _ctsCombined),
+                (true, false) => Running(_taskHf, _ctsHf),
+                (false, true) => Running(_taskUhf, _ctsUhf),
+                _ => _taskCombined == null && _taskHf == null && _taskUhf == null && !IsUhfRunning
+            };
+        }
+
+        private bool RefreshModuleTasks()
+        {
+            bool hadPolling = _taskCombined != null || _taskHf != null || _taskUhf != null;
+            if (!StopCombined() || !StopUhf() || !StopNfc() || !StopUhfInventoryForCombined()) return false;
+            if (hadPolling) Thread.Sleep(Math.Max(0, ModuleSwitchDelayMs));
+            return (NfcEnabled, UhfEnabled) switch
+            {
+                (true, true) => StartCombined(),
+                (true, false) => StartNfc(),
+                (false, true) => StartUhf(),
+                _ => true
+            };
+        }
+
+        private bool StartCombined()
+        {
+            lock (_apiLock)
+                if (!EnsureHfReadyLocked()) return false;
+            if (!StartUhfInventoryForCombined()) return false;
 
             ResetUhfPresence();
-            _nfcTagPresent = false;
-            _currentNfcTag = null;
-            _pendingNfcTag = null;
-            _pendingNfcReadCount = 0;
-            _nfcConsecutiveMisses = 0;
-            _lastNfcEmitTag = null;
-            _lastNfcEmitAt = DateTime.MinValue;
-
+            ResetNfcPresence();
             _ctsCombined = new CancellationTokenSource();
             var token = _ctsCombined.Token;
-
-            bool hfReady;
-            lock (_apiLock)
-            {
-                hfReady = EnsureHfReadyLocked();
-            }
-
-            if (!hfReady)
-            {
-                Debug.WriteLine("NFC/RFID → HF TurnOn non riuscito.");
-                _ctsCombined.Dispose();
-                _ctsCombined = null;
-                return;
-            }
-
             _taskCombined = Task.Run(async () =>
             {
-                Debug.WriteLine("NFC/RFID → polling coordinato a priorità NFC avviato.");
-                IsNfcRunning = true;
-                IsUhfRunning = false;
-
+                int failures = 0;
                 try
                 {
                     while (!token.IsCancellationRequested)
                     {
-                        if (PreferNfcWhenCombined)
-                            await PollCombinedNfcPriorityAsync(token);
-                        else
-                            await PollCombinedBalancedAsync(token);
+                        try
+                        {
+                            await PollCombinedCycleAsync(token);
+                            failures = 0;
+                        }
+                        catch (Exception ex) when (!token.IsCancellationRequested)
+                        {
+                            Debug.WriteLine("NFC/RFID: " + ex.Message);
+                            if (IsUhfRunning || ++failures >= 3) break;
+                            await Task.Delay(150, token);
+                        }
                     }
                 }
-                catch (OperationCanceledException)
-                {
-                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { }
                 finally
                 {
-                    lock (_apiLock)
-                    {
-                        try { _uhf.StopInventory(); } catch { }
-                    }
-
+                    _combinedUhfBeepPending = false;
+                    StopUhfInventoryForCombined();
                     IsNfcRunning = false;
-                    IsUhfRunning = false;
-                    Debug.WriteLine("NFC/RFID → polling coordinato fermato.");
                 }
             });
+            return true;
         }
 
-        private void StopCombined()
+        private bool StopCombined() => StopPolling(ref _ctsCombined, ref _taskCombined);
+
+        private async Task PollCombinedCycleAsync(CancellationToken token)
         {
+            // The SDK exposes one USB handle: no HF commands while UHF is active.
+            if (!IsUhfRunning && !StartUhfInventoryForCombined())
+                throw new InvalidOperationException("Avvio RFID non riuscito.");
             try
             {
-                _ctsCombined?.Cancel();
-                _taskCombined?.Wait(1000);
-            }
-            catch { }
-
-            _ctsCombined = null;
-            _taskCombined = null;
-        }
-
-        private async Task PollCombinedNfcPriorityAsync(CancellationToken token)
-        {
-            try
-            {
-                await PollNfcWindowAsync(token);
-                token.ThrowIfCancellationRequested();
-
-                if (!StartUhfInventoryForCombined())
-                    return;
-
-                try
-                {
-                    await Task.Delay(Math.Max(0, CombinedRfSettleMs), token);
-                    await PollUhfWindowAsync(token);
-                }
-                finally
-                {
-                    StopUhfInventoryForCombined();
-                }
-
                 await Task.Delay(Math.Max(0, CombinedRfSettleMs), token);
+                await PollRadioWindowAsync(CombinedUhfWindowMs, UhfPollIntervalMs,
+                    () => PollUhfBurst(CombinedUhfDrainReadLimit, token), token);
             }
-            catch (OperationCanceledException)
+            finally
             {
-                throw;
+                StopUhfInventoryForCombined();
             }
-            catch (Exception ex)
+
+            token.ThrowIfCancellationRequested();
+            if (IsUhfRunning) throw new InvalidOperationException("Arresto RFID non riuscito.");
+            await Task.Delay(Math.Max(0, CombinedRfSettleMs), token);
+            if (_combinedUhfBeepPending)
             {
-                Debug.WriteLine("NFC/RFID priority polling error: " + ex.Message);
+                _combinedUhfBeepPending = false;
+                SignalReadBeep();
             }
+
+            IsNfcRunning = true;
+            try { await PollRadioWindowAsync(CombinedNfcWindowMs, NfcPollIntervalMs, PollNfcOnce, token); }
+            finally { IsNfcRunning = false; }
         }
 
-        private async Task PollCombinedBalancedAsync(CancellationToken token)
+        private async Task PollRadioWindowAsync(int duration, int interval, Action scan, CancellationToken token)
         {
-            try
-            {
-                if (!IsUhfRunning)
-                    StartUhfInventoryForCombined();
-
-                PollNfcOnce();
-
-                if (IsUhfRunning)
-                    PollUhfBurst(CombinedUhfDrainReadLimit);
-
-                await Task.Delay(CombinedPollIntervalMs, token);
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                Debug.WriteLine("NFC/RFID balanced polling error: " + ex.Message);
-            }
-        }
-
-        private async Task PollNfcWindowAsync(CancellationToken token)
-        {
-            var end = DateTime.UtcNow.AddMilliseconds(Math.Max(NfcPollIntervalMs, CombinedNfcWindowMs));
-
+            var end = _radioClock.ElapsedMilliseconds + Math.Max(1, duration);
             do
             {
                 token.ThrowIfCancellationRequested();
-                PollNfcOnce();
-                await Task.Delay(Math.Max(1, NfcPollIntervalMs), token);
+                scan();
+                await Task.Delay(Math.Max(1, interval), token);
             }
-            while (DateTime.UtcNow < end);
-        }
-
-        private async Task PollUhfWindowAsync(CancellationToken token)
-        {
-            var end = DateTime.UtcNow.AddMilliseconds(Math.Max(UhfPollIntervalMs, CombinedUhfWindowMs));
-
-            do
-            {
-                token.ThrowIfCancellationRequested();
-                PollUhfBurst(CombinedUhfDrainReadLimit);
-                await Task.Delay(Math.Max(1, UhfPollIntervalMs), token);
-            }
-            while (DateTime.UtcNow < end);
+            while (_radioClock.ElapsedMilliseconds < end);
         }
 
         private bool StartUhfInventoryForCombined()
@@ -422,15 +299,25 @@ namespace R1KeyboardEmulator.Services
             }
         }
 
-        private void StopUhfInventoryForCombined()
+        private bool StopUhfInventoryForCombined()
         {
             lock (_apiLock)
             {
-                try { _uhf.StopInventory(); } catch { }
+                if (!IsUhfRunning) return true;
+                try
+                {
+                    if (!_uhf.StopInventory()) return false;
+                    IsUhfRunning = false;
+                }
+                catch (Exception ex)
+                {
+                    Debug.WriteLine("R1 RFID stop: " + ex.Message);
+                    return false;
+                }
             }
 
-            IsUhfRunning = false;
             CheckUhfRemoval();
+            return true;
         }
 
         private bool EnsureHfReadyLocked()
@@ -479,100 +366,52 @@ namespace R1KeyboardEmulator.Services
         // ======================================================
         // UHF (RFID) INVENTORY CONTINUO + PRESENCE-LOCK
         // ======================================================
-        public void StartUhf()
+        private bool StartUhf()
         {
-            if (!IsConnected)
-                throw new InvalidOperationException("USB non connessa.");
-
-            StopUhf();
-
+            if (!StartUhfInventoryForCombined()) return false;
             ResetUhfPresence();
-
             _ctsUhf = new CancellationTokenSource();
             var token = _ctsUhf.Token;
-
             _taskUhf = Task.Run(async () =>
             {
-                Debug.WriteLine("UHF → inventory avviato.");
                 try
                 {
-                    bool started;
-                    lock (_apiLock)
-                    {
-                        ConfigureUhfPower();
-                        ConfigureUhfBuzzerLocked();
-                        started = _uhf.StartInventory();
-                    }
-
-                    if (!started)
-                    {
-                        Debug.WriteLine("UHF → inventory non avviato.");
-                        return;
-                    }
-
-                    IsUhfRunning = true;
-
                     while (!token.IsCancellationRequested)
                     {
-                        try
-                        {
-                            PollUhfBurst(UhfDrainReadLimit);
-                        }
-                        catch (Exception ex)
-                        {
-                            Debug.WriteLine("UHF read error: " + ex.Message);
-                        }
-
-                        await Task.Delay(UhfPollIntervalMs, token);
+                        PollUhfBurst(UhfDrainReadLimit, token);
+                        await Task.Delay(Math.Max(1, UhfPollIntervalMs), token);
                     }
                 }
-                catch (OperationCanceledException)
-                {
-                }
-                finally
-                {
-                    lock (_apiLock)
-                    {
-                        try { _uhf.StopInventory(); } catch { }
-                    }
-
-                    IsUhfRunning = false;
-                    Debug.WriteLine("UHF → inventory fermato.");
-                }
-
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+                finally { StopUhfInventoryForCombined(); }
             });
+            return true;
         }
 
-        public void StopUhf()
+        private bool StopUhf() => StopPolling(ref _ctsUhf, ref _taskUhf);
+
+        private static bool StopPolling(ref CancellationTokenSource? cancellation, ref Task? polling)
         {
+            cancellation?.Cancel();
             try
             {
-                _ctsUhf?.Cancel();
-                _taskUhf?.Wait(1000);
+                // A timed-out worker still owns the native handle. Keep it until it exits.
+                if (polling != null && !polling.Wait(1000)) return false;
             }
-            catch { }
-
-            _ctsUhf = null;
-            _taskUhf = null;
-            IsUhfRunning = false;
+            catch (AggregateException ex) { Debug.WriteLine("R1 polling: " + ex.GetBaseException().Message); }
+            cancellation?.Dispose();
+            cancellation = null;
+            polling = null;
+            return true;
         }
 
-        private void PollUhfOnce()
+        private void PollUhfBurst(int maxReads, CancellationToken token)
         {
-            TryReadUhfTag();
-            CheckUhfRemoval();
-        }
-
-        private void PollUhfBurst(int maxReads)
-        {
-            int readLimit = Math.Max(1, maxReads);
-
-            for (int i = 0; i < readLimit; i++)
+            for (int i = 0; i < Math.Max(1, maxReads); i++)
             {
-                if (!TryReadUhfTag())
-                    break;
+                token.ThrowIfCancellationRequested();
+                if (!TryReadUhfTag()) break;
             }
-
             CheckUhfRemoval();
         }
 
@@ -612,7 +451,7 @@ namespace R1KeyboardEmulator.Services
 
             lock (_uhfLock)
             {
-                var now = DateTime.UtcNow;
+                var now = _radioClock.ElapsedMilliseconds;
 
                 // Nuova opzione: uppercase
                 if (ForceUppercase)
@@ -635,17 +474,16 @@ namespace R1KeyboardEmulator.Services
 
             if (args != null)
             {
-                SignalUhfReadBeep();
                 UhfTagRead?.Invoke(this, args);
+                SignalUhfReadBeep();
             }
         }
 
-        private bool WasRecentlyEmittedUhf(string epc, DateTime now)
+        private bool WasRecentlyEmittedUhf(string epc, long now)
         {
             int suppressMs = Math.Max(0, UhfRepeatSuppressMs);
 
-            if (_recentUhfEmits.TryGetValue(epc, out DateTime lastEmit) &&
-                (now - lastEmit).TotalMilliseconds < suppressMs)
+            if (_recentUhfEmits.TryGetValue(epc, out long lastEmit) && now - lastEmit < suppressMs)
             {
                 return true;
             }
@@ -656,39 +494,20 @@ namespace R1KeyboardEmulator.Services
 
         private void SignalUhfReadBeep()
         {
-            if (!BeepOnRead || !IsConnected)
-                return;
-
-            bool beeped = false;
-            lock (_apiLock)
-            {
-                // Il comando HF del buzzer non è sicuro mentre l'inventario UHF è attivo.
-                if (!_uhf.StopInventory())
-                {
-                    Debug.WriteLine("UHF → impossibile sospendere l'inventario per il beep.");
-                    return;
-                }
-
-                try
-                {
-                    if (EnsureHfReadyLocked())
-                        beeped = _hf.Beep(ReadBeepDurationMs);
-                }
-                finally
-                {
-                    if (!_uhf.StartInventory())
-                    {
-                        IsUhfRunning = false;
-                        Debug.WriteLine("UHF → impossibile riavviare l'inventario dopo il beep.");
-                    }
-                }
-            }
-
-            if (!beeped)
-                Debug.WriteLine("UHF → beep del lettore non disponibile.");
+            if (!BeepOnRead || !IsConnected) return;
+            if (NfcEnabled && UhfEnabled)
+                _combinedUhfBeepPending = true;
+            else
+                PlayHostBeep();
         }
 
-        private void CleanupRecentUhfEmits(DateTime now)
+        protected virtual void PlayHostBeep()
+        {
+            try { SystemSounds.Beep.Play(); }
+            catch (Exception ex) { Debug.WriteLine("R1 audio: " + ex.Message); }
+        }
+
+        private void CleanupRecentUhfEmits(long now)
         {
             if (_recentUhfEmits.Count == 0)
                 return;
@@ -698,7 +517,7 @@ namespace R1KeyboardEmulator.Services
 
             foreach (var tag in _recentUhfEmits)
             {
-                if ((now - tag.Value).TotalMilliseconds > keepMs)
+                if (now - tag.Value > keepMs)
                 {
                     expired ??= new List<string>();
                     expired.Add(tag.Key);
@@ -720,12 +539,13 @@ namespace R1KeyboardEmulator.Services
                 if (_activeUhfTags.Count == 0)
                     return;
 
-                var now = DateTime.UtcNow;
+                var now = _radioClock.ElapsedMilliseconds;
+                int timeout = NfcEnabled && UhfEnabled ? Math.Max(1600, UhfRemovalTimeoutMs) : UhfRemovalTimeoutMs;
                 List<string>? removedTags = null;
 
                 foreach (var tag in _activeUhfTags)
                 {
-                    if ((now - tag.Value).TotalMilliseconds > UhfRemovalTimeoutMs)
+                    if (now - tag.Value > timeout)
                     {
                         removedTags ??= new List<string>();
                         removedTags.Add(tag.Key);
@@ -744,84 +564,45 @@ namespace R1KeyboardEmulator.Services
         // ======================================================
         // NFC (HF) POLLING CONTINUO + PRESENCE-LOCK
         // ======================================================
-        public void StartNfc()
+        private void ResetNfcPresence()
         {
-            if (!IsConnected)
-                throw new InvalidOperationException("USB non connessa.");
+            lock (_nfcLock)
+            {
+                _nfcTagPresent = false;
+                _currentNfcTag = null;
+                _pendingNfcTag = null;
+                _pendingNfcReadCount = 0;
+                _nfcConsecutiveMisses = 0;
+                _lastNfcEmitTag = null;
+                _lastNfcEmitAt = DateTime.MinValue;
+            }
+        }
 
-            StopNfc();
-
-            _nfcTagPresent = false;
-            _currentNfcTag = null;
-            _pendingNfcTag = null;
-            _pendingNfcReadCount = 0;
-            _nfcConsecutiveMisses = 0;
-            _lastNfcEmitTag = null;
-            _lastNfcEmitAt = DateTime.MinValue;
-
+        private bool StartNfc()
+        {
+            lock (_apiLock)
+                if (!EnsureHfReadyLocked()) return false;
+            ResetNfcPresence();
             _ctsHf = new CancellationTokenSource();
             var token = _ctsHf.Token;
-
-            bool rfEnabled;
-            lock (_apiLock)
-            {
-                rfEnabled = EnsureHfReadyLocked();
-            }
-
-            if (!rfEnabled)
-            {
-                Debug.WriteLine("HF TurnOn error.");
-                _ctsHf.Dispose();
-                _ctsHf = null;
-                return;
-            }
-
             _taskHf = Task.Run(async () =>
             {
-                Debug.WriteLine("NFC → polling avviato.");
+                IsNfcRunning = true;
                 try
                 {
-                    IsNfcRunning = true;
-
                     while (!token.IsCancellationRequested)
                     {
-                        try
-                        {
-                            PollNfcOnce();
-                        }
-                        catch (Exception ex)
-                        {
-                            Debug.WriteLine("NFC error: " + ex.Message);
-                        }
-
-                        await Task.Delay(NfcPollIntervalMs, token);
+                        PollNfcOnce();
+                        await Task.Delay(Math.Max(1, NfcPollIntervalMs), token);
                     }
                 }
-                catch (OperationCanceledException)
-                {
-                }
-                finally
-                {
-                    IsNfcRunning = false;
-                    Debug.WriteLine("NFC → polling fermato.");
-                }
-
+                catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+                finally { IsNfcRunning = false; }
             });
+            return true;
         }
 
-        public void StopNfc()
-        {
-            try
-            {
-                _ctsHf?.Cancel();
-                _taskHf?.Wait(1000);
-            }
-            catch { }
-
-            _ctsHf = null;
-            _taskHf = null;
-            IsNfcRunning = false;
-        }
+        private bool StopNfc() => StopPolling(ref _ctsHf, ref _taskHf);
 
         private void PollNfcOnce()
         {
@@ -903,40 +684,31 @@ namespace R1KeyboardEmulator.Services
                 _lastNfcEmitAt = now;
                 args = new NfcTagEventArgs(uid);
 
-                // Keyboard
-                //if (KeyboardEnabledForNFC)
-                //    KeyboardEmulator.TypeText(uid, KeyboardAppendEnter, KeyboardDelay);
             }
 
             if (args != null)
             {
-                SignalReadBeep();
                 NfcTagRead?.Invoke(this, args);
+                SignalReadBeep();
             }
         }
 
         private void SignalReadBeep()
         {
-            if (!BeepOnRead || !IsConnected)
-                return;
-
-            bool ok;
-            lock (_apiLock)
+            if (!BeepOnRead || !IsConnected) return;
+            if (!_readBeepFailureLogged && !IsUhfRunning)
             {
-                ok = _hf.Beep(ReadBeepDurationMs);
-            }
-
-            if (ok)
-            {
-                _readBeepFailureLogged = false;
-                return;
-            }
-
-            if (!_readBeepFailureLogged)
-            {
-                Debug.WriteLine("R1Device → beep del lettore non disponibile.");
+                try
+                {
+                    lock (_apiLock)
+                    {
+                        if (_hf.Beep(ReadBeepDurationMs)) return;
+                    }
+                }
+                catch (Exception ex) { Debug.WriteLine("R1 buzzer: " + ex.Message); }
                 _readBeepFailureLogged = true;
             }
+            PlayHostBeep();
         }
 
         private bool WasRecentlyEmittedNfc(string uid, DateTime now)
@@ -990,20 +762,6 @@ namespace R1KeyboardEmulator.Services
                         }
                     }
                 }
-            }
-        }
-
-        public bool Ping()
-        {
-            try
-            {
-                
-                // chiamata leggera che NON blocca
-                return IsConnected;
-            }
-            catch
-            {
-                return false;
             }
         }
 

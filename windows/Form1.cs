@@ -52,8 +52,6 @@ namespace R1KeyboardEmulator
 
             _device = new R1Device
             {
-                KeyboardEnabledForUHF = true,
-                KeyboardEnabledForNFC = true,
                 ForceUppercase = true,
             };
 
@@ -78,9 +76,8 @@ namespace R1KeyboardEmulator
 
             ApplyReaderOptions();
 
-            if (_device.Connect())
+            if (_device.EnsureConnection())
             {
-                _device.StartEnabledModules();
                 SetStatus("R1 connesso");
             }
             else
@@ -109,8 +106,7 @@ namespace R1KeyboardEmulator
                 return;
 
             ApplyReaderDelayOptions();
-            _device.SetUhfEnabled(checkBoxRfid.Checked);
-            _device.SetNfcEnabled(checkBoxNfc.Checked);
+            _device.SetReadingMode(checkBoxNfc.Checked, checkBoxRfid.Checked);
             SetStatus(BuildStatusText());
         }
 
@@ -212,14 +208,14 @@ namespace R1KeyboardEmulator
 
         private void checkBoxRfid_CheckedChanged(object sender, EventArgs e)
         {
-            _device?.SetUhfEnabled(checkBoxRfid.Checked);
+            if (!_loadingSettings) _device?.SetReadingMode(checkBoxNfc.Checked, checkBoxRfid.Checked);
             SaveCurrentSettings();
             SetStatus(BuildStatusText());
         }
 
         private void checkBoxNfc_CheckedChanged(object sender, EventArgs e)
         {
-            _device?.SetNfcEnabled(checkBoxNfc.Checked);
+            if (!_loadingSettings) _device?.SetReadingMode(checkBoxNfc.Checked, checkBoxRfid.Checked);
             SaveCurrentSettings();
             SetStatus(BuildStatusText());
         }
