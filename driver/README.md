@@ -7,3 +7,5 @@
 `r1_commands.h` definisce i comandi R1 verificati, codifica il valore temporaneo UHF e decodifica UID NFC Type A ed EPC UHF con controlli sulle lunghezze.
 
 Queste due intestazioni sono C11, senza dipendenze di sistema. `test_driver.c` verifica costruzione, validazione e filtro di presenza offline. Il codice non è un driver kernel e non costituisce da solo una prova hardware.
+
+In lettura continua UHF, r1_uhf_presence.h segue separatamente ogni EPC. La prima osservazione genera un evento. Ogni nuova osservazione rinnova la presenza. Servono almeno tre osservazioni mancate e otto secondi senza vedere quell’EPC per riarmarlo mentre altri tag vengono letti. Dopo tre scansioni vuote il limite scende a un secondo. La rimozione è stimata dalle letture radio.

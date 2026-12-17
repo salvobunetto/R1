@@ -1,5 +1,7 @@
 #include <string.h>
 #include <signal.h>
+#include <time.h>
+#include "../../driver/r1_uhf_presence.h"
 #include <stdlib.h>
 #include "../../driver/r1_protocol.h"
 #include "../../driver/r1_presence.h"
@@ -66,8 +68,9 @@ static int restore_power(IOHIDDeviceRef d){
  int rc=set_uhf_power(d,original_power);interrupted=saved;
  puts(rc?"UHF_POWER_RESTORE_FAILED":"UHF_POWER_RESTORED");return rc;
 }
+static void report_removed(const char *id){printf("REMOVED=%s\n",id);}
 static int continuous_read(IOHIDDeviceRef d,int uhf) {
- unsigned char reply[2048];size_t n=0;Presence presence={0};int status=0;
+ unsigned char reply[2048];size_t n=0;Presence presence={0};R1UhfPresence epcs={0};int status=0;
  if(!uhf){unsigned char on=0x12;if(exchange(d,0xf2,&on,1,reply,&n)||n<2||reply[0]!=on||reply[1])return 4;}
  puts("CONTINUOUS_READY");
  while(!interrupted){
@@ -79,19 +82,31 @@ static int continuous_read(IOHIDDeviceRef d,int uhf) {
    if(!uhf&&!r1_parse_nfc_uid(reply,n,id,sizeof id))len=strlen(id)/2;
   }
   if(interrupted)break;
-  if(presence_observe(&presence,id,CFAbsoluteTimeGetCurrent())){printf("%s=%s\n",uhf?"EPC":"UID",id);read_beep(d);}
-  /* A missing tag and a disconnected reader can both time out. Verify the
-     link before rearming, and periodically while waiting without a tag. */
-  if(presence_due(&presence,CFAbsoluteTimeGetCurrent())||(!len&&!presence.id[0])){
-   unsigned char ver=2;
-   if(exchange(d,0xf2,&ver,1,reply,&n)||n<3||reply[0]!=2||reply[1]!=0){if(!interrupted){puts("READER_CONNECTION_LOST");status=4;}break;}
-   if(presence.id[0]){printf("REMOVED=%s\n",presence.id);presence_clear(&presence);}
+  double now=(double)clock_gettime_nsec_np(CLOCK_UPTIME_RAW)/1e9;
+  if (!uhf && presence_observe(&presence,id,now)) {
+      printf("UID=%s\n",id);
+      read_beep(d);
+  }
+  int nfc_due = !uhf && presence_due(&presence,now);
+  if (!len && (uhf || nfc_due || !presence.id[0])) {
+      unsigned char ver=2;
+      if(exchange(d,0xf2,&ver,1,reply,&n)||n<3||reply[0]!=2||reply[1]!=0){
+          if(!interrupted){puts("READER_CONNECTION_LOST");status=4;}
+          break;
+      }
+      if(nfc_due){report_removed(presence.id);presence_clear(&presence);}
+  }
+  if (uhf) {
+      int arrived=r1_uhf_poll(&epcs,len ? id : NULL,now,report_removed);
+      if(arrived<0){puts("UHF_TRACKING_FAILED");status=4;break;}
+      if(arrived){printf("EPC=%s\n",id);read_beep(d);}
   }
   puts("HEARTBEAT");CFRunLoopRunInMode(kCFRunLoopDefaultMode,0.15,false);
  }
  if(uhf){unsigned char empty=0;int saved=interrupted;interrupted=0;
  int rc=exchange(d,0x8c,&empty,0,reply,&n);interrupted=saved;
  printf("UHF_STOP_RESPONSE=%s\n",rc?"MISSING":"RECEIVED");if(rc)status=7;}
+ r1_uhf_clear(&epcs);
  puts("CONTINUOUS_STOPPED");return status;
 }
 static int reader_test(IOHIDDeviceRef d,const char *mode){
