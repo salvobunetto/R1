@@ -1,4 +1,4 @@
-﻿namespace R1KeyboardEmulator
+namespace R1KeyboardEmulator
 {
     partial class Form1
     {
@@ -44,24 +44,10 @@
             textBoxLastRead = new TextBox();
             buttonCopyLastRead = new Button();
             buttonToggleLog = new Button();
-            groupBoxReadingDelays = new GroupBox();
-            labelRfidPollDelay = new Label();
-            numericRfidPollDelay = new NumericUpDown();
-            labelNfcPollDelay = new Label();
-            numericNfcPollDelay = new NumericUpDown();
-            labelRfidRepeatDelay = new Label();
-            numericRfidRepeatDelay = new NumericUpDown();
-            labelNfcRepeatDelay = new Label();
-            numericNfcRepeatDelay = new NumericUpDown();
             buttonResetSettings = new Button();
             tabControlMain.SuspendLayout();
             tabPageReader.SuspendLayout();
             tabPageSettings.SuspendLayout();
-            groupBoxReadingDelays.SuspendLayout();
-            ((System.ComponentModel.ISupportInitialize)numericRfidPollDelay).BeginInit();
-            ((System.ComponentModel.ISupportInitialize)numericNfcPollDelay).BeginInit();
-            ((System.ComponentModel.ISupportInitialize)numericRfidRepeatDelay).BeginInit();
-            ((System.ComponentModel.ISupportInitialize)numericNfcRepeatDelay).BeginInit();
             SuspendLayout();
             // 
             // label1
@@ -104,7 +90,6 @@
             // tabPageSettings
             // 
             tabPageSettings.Controls.Add(buttonResetSettings);
-            tabPageSettings.Controls.Add(groupBoxReadingDelays);
             tabPageSettings.Controls.Add(checkBoxNfc);
             tabPageSettings.Controls.Add(checkBoxRfid);
             tabPageSettings.Location = new Point(4, 24);
@@ -231,104 +216,23 @@
             buttonToggleLog.UseVisualStyleBackColor = true;
             buttonToggleLog.Click += buttonToggleLog_Click;
             // 
-            // groupBoxReadingDelays
             // 
-            groupBoxReadingDelays.Controls.Add(labelRfidPollDelay);
-            groupBoxReadingDelays.Controls.Add(numericRfidPollDelay);
-            groupBoxReadingDelays.Controls.Add(labelNfcPollDelay);
-            groupBoxReadingDelays.Controls.Add(numericNfcPollDelay);
-            groupBoxReadingDelays.Controls.Add(labelRfidRepeatDelay);
-            groupBoxReadingDelays.Controls.Add(numericRfidRepeatDelay);
-            groupBoxReadingDelays.Controls.Add(labelNfcRepeatDelay);
-            groupBoxReadingDelays.Controls.Add(numericNfcRepeatDelay);
-            groupBoxReadingDelays.Location = new Point(16, 48);
-            groupBoxReadingDelays.Name = "groupBoxReadingDelays";
-            groupBoxReadingDelays.Size = new Size(379, 87);
-            groupBoxReadingDelays.TabIndex = 7;
-            groupBoxReadingDelays.TabStop = false;
-            groupBoxReadingDelays.Text = "Delay lettura (ms)";
             // 
-            // labelRfidPollDelay
             // 
-            labelRfidPollDelay.AutoSize = true;
-            labelRfidPollDelay.Location = new Point(12, 24);
-            labelRfidPollDelay.Name = "labelRfidPollDelay";
-            labelRfidPollDelay.Size = new Size(57, 15);
-            labelRfidPollDelay.TabIndex = 8;
-            labelRfidPollDelay.Text = "RFID poll";
             // 
-            // numericRfidPollDelay
             // 
-            numericRfidPollDelay.Location = new Point(96, 22);
-            numericRfidPollDelay.Maximum = 1000;
-            numericRfidPollDelay.Minimum = 1;
-            numericRfidPollDelay.Name = "numericRfidPollDelay";
-            numericRfidPollDelay.Size = new Size(80, 23);
-            numericRfidPollDelay.TabIndex = 9;
-            numericRfidPollDelay.Value = 5;
-            numericRfidPollDelay.ValueChanged += readingDelay_ValueChanged;
             // 
-            // labelNfcPollDelay
             // 
-            labelNfcPollDelay.AutoSize = true;
-            labelNfcPollDelay.Location = new Point(194, 24);
-            labelNfcPollDelay.Name = "labelNfcPollDelay";
-            labelNfcPollDelay.Size = new Size(54, 15);
-            labelNfcPollDelay.TabIndex = 10;
-            labelNfcPollDelay.Text = "NFC poll";
             // 
-            // numericNfcPollDelay
             // 
-            numericNfcPollDelay.Location = new Point(286, 22);
-            numericNfcPollDelay.Maximum = 1000;
-            numericNfcPollDelay.Minimum = 1;
-            numericNfcPollDelay.Name = "numericNfcPollDelay";
-            numericNfcPollDelay.Size = new Size(80, 23);
-            numericNfcPollDelay.TabIndex = 11;
-            numericNfcPollDelay.Value = 12;
-            numericNfcPollDelay.ValueChanged += readingDelay_ValueChanged;
             // 
-            // labelRfidRepeatDelay
             // 
-            labelRfidRepeatDelay.AutoSize = true;
-            labelRfidRepeatDelay.Location = new Point(12, 55);
-            labelRfidRepeatDelay.Name = "labelRfidRepeatDelay";
-            labelRfidRepeatDelay.Size = new Size(72, 15);
-            labelRfidRepeatDelay.TabIndex = 12;
-            labelRfidRepeatDelay.Text = "RFID ripeti";
             // 
-            // numericRfidRepeatDelay
             // 
-            numericRfidRepeatDelay.Increment = 500;
-            numericRfidRepeatDelay.Location = new Point(96, 53);
-            numericRfidRepeatDelay.Maximum = 60000;
-            numericRfidRepeatDelay.Minimum = 500;
-            numericRfidRepeatDelay.Name = "numericRfidRepeatDelay";
-            numericRfidRepeatDelay.Size = new Size(80, 23);
-            numericRfidRepeatDelay.TabIndex = 13;
-            numericRfidRepeatDelay.Value = 8000;
-            numericRfidRepeatDelay.ValueChanged += readingDelay_ValueChanged;
             // 
-            // labelNfcRepeatDelay
             // 
-            labelNfcRepeatDelay.AutoSize = true;
-            labelNfcRepeatDelay.Location = new Point(194, 55);
-            labelNfcRepeatDelay.Name = "labelNfcRepeatDelay";
-            labelNfcRepeatDelay.Size = new Size(69, 15);
-            labelNfcRepeatDelay.TabIndex = 14;
-            labelNfcRepeatDelay.Text = "NFC ripeti";
             // 
-            // numericNfcRepeatDelay
             // 
-            numericNfcRepeatDelay.Increment = 50;
-            numericNfcRepeatDelay.Location = new Point(286, 53);
-            numericNfcRepeatDelay.Maximum = 10000;
-            numericNfcRepeatDelay.Minimum = 100;
-            numericNfcRepeatDelay.Name = "numericNfcRepeatDelay";
-            numericNfcRepeatDelay.Size = new Size(80, 23);
-            numericNfcRepeatDelay.TabIndex = 15;
-            numericNfcRepeatDelay.Value = 650;
-            numericNfcRepeatDelay.ValueChanged += readingDelay_ValueChanged;
             // 
             // buttonResetSettings
             // 
@@ -357,12 +261,6 @@
             tabPageReader.PerformLayout();
             tabPageSettings.ResumeLayout(false);
             tabPageSettings.PerformLayout();
-            groupBoxReadingDelays.ResumeLayout(false);
-            groupBoxReadingDelays.PerformLayout();
-            ((System.ComponentModel.ISupportInitialize)numericRfidPollDelay).EndInit();
-            ((System.ComponentModel.ISupportInitialize)numericNfcPollDelay).EndInit();
-            ((System.ComponentModel.ISupportInitialize)numericRfidRepeatDelay).EndInit();
-            ((System.ComponentModel.ISupportInitialize)numericNfcRepeatDelay).EndInit();
             ResumeLayout(false);
             PerformLayout();
         }
@@ -385,15 +283,6 @@
         private TextBox textBoxLastRead;
         private Button buttonCopyLastRead;
         private Button buttonToggleLog;
-        private GroupBox groupBoxReadingDelays;
-        private Label labelRfidPollDelay;
-        private NumericUpDown numericRfidPollDelay;
-        private Label labelNfcPollDelay;
-        private NumericUpDown numericNfcPollDelay;
-        private Label labelRfidRepeatDelay;
-        private NumericUpDown numericRfidRepeatDelay;
-        private Label labelNfcRepeatDelay;
-        private NumericUpDown numericNfcRepeatDelay;
         private Button buttonResetSettings;
     }
 }

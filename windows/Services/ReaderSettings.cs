@@ -8,10 +8,6 @@ namespace R1KeyboardEmulator.Services
     {
         public bool RfidEnabled { get; set; } = true;
         public bool NfcEnabled { get; set; } = true;
-        public int RfidPollDelayMs { get; set; } = 5;
-        public int NfcPollDelayMs { get; set; } = 12;
-        public int RfidRepeatDelayMs { get; set; } = 8000;
-        public int NfcRepeatDelayMs { get; set; } = 650;
 
         public static ReaderSettings CreateDefault() => new();
     }

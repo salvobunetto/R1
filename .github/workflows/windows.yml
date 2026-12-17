@@ -1,0 +1,22 @@
+name: Windows shared reader
+on:
+  push:
+    branches: [Windows]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - run: dotnet build windows/R1KeyboardEmulator.csproj -c Release
+      - name: Verify native helper and packaged HID transport
+        shell: pwsh
+        run: |
+          $out = 'windows/bin/Release/net8.0-windows/win-x86'
+          foreach ($file in 'R1KeyboardEmulator.exe', 'r1-hid.exe', 'hidapi.dll') {
+            if (!(Test-Path "$out/$file")) { throw "Missing $file" }
+          }
+          & "$out/r1-hid.exe" "$out/hidapi.dll" --version
+          if ($LASTEXITCODE -ne 2) { throw "Expected missing reader (2), got $LASTEXITCODE" }
+          exit 0

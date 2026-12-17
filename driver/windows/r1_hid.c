@@ -14,6 +14,12 @@ static void (__cdecl *hid_close_fn)(R1Transport);
 static int (__cdecl *hid_write_fn)(R1Transport, const unsigned char *, size_t);
 static int (__cdecl *hid_read_fn)(R1Transport, unsigned char *, size_t, int);
 static volatile LONG stop_requested;
+static HANDLE stop_event;
+
+static void check_stop_event(void) {
+    if (stop_event && WaitForSingleObject(stop_event, 0) == WAIT_OBJECT_0)
+        InterlockedExchange(&stop_requested, 1);
+}
 #define interrupted stop_requested /* The reader runs on the main thread. */
 
 static BOOL WINAPI stop_handler(DWORD event) {
@@ -28,11 +34,14 @@ static double monotonic_seconds(void) {
 
 static void r1_pause(double seconds) {
     Sleep((DWORD)(seconds * 1000));
+    check_stop_event();
 }
 
 static int exchange_with_timeout(R1Transport device, uint8_t command,
                                  const uint8_t *payload, size_t size,
                                  uint8_t *reply, size_t *reply_size, double timeout) {
+    check_stop_event();
+    if (interrupted) return -1;
     uint8_t report[65] = {0}; /* HIDAPI prefixes report ID zero on writes. */
     if (r1_build_report(command, payload, size, report + 1)) return -2;
     if (hid_write_fn(device, report, sizeof report) != sizeof report) return -2;
@@ -41,6 +50,8 @@ static int exchange_with_timeout(R1Transport device, uint8_t command,
     size_t used = 0;
     double deadline = monotonic_seconds() + timeout;
     while (!interrupted && used + 64 <= sizeof incoming) {
+        check_stop_event();
+        if (interrupted) break;
         double remaining = deadline - monotonic_seconds();
         if (remaining <= 0) break;
         int ms = remaining > 0.020 ? 20 : (int)(remaining * 1000) + 1;
@@ -65,7 +76,7 @@ int wmain(int argc, wchar_t **argv) {
     const char *modes[] = {"--version", "--nfc", "--uhf", "--nfc-continuous",
                           "--uhf-continuous", "--combined", "--power-get"};
     const char *mode = NULL;
-    if (argc == 3) {
+    if (argc == 3 || argc == 4) {
         for (size_t i = 0; i < sizeof modes / sizeof modes[0]; ++i) {
             char input[32];
             if (WideCharToMultiByte(CP_UTF8, 0, argv[2], -1, input, sizeof input, NULL, NULL)
@@ -76,7 +87,7 @@ int wmain(int argc, wchar_t **argv) {
         }
     }
     if (!mode) {
-        fputs("Uso: r1-hid.exe <percorso hidapi.dll> --version|--nfc|--uhf|--nfc-continuous|--uhf-continuous|--combined|--power-get\n", stderr);
+        fputs("Uso: r1-hid.exe <percorso hidapi.dll> --version|--nfc|--uhf|--nfc-continuous|--uhf-continuous|--combined|--power-get [stop-event]\n", stderr);
         return 64;
     }
 
@@ -97,12 +108,20 @@ int wmain(int argc, wchar_t **argv) {
     hid_write_fn = (void *)GetProcAddress(library, "hid_write");
     hid_read_fn = (void *)GetProcAddress(library, "hid_read_timeout");
 
+    if (argc == 4) {
+        stop_event = OpenEventW(SYNCHRONIZE, FALSE, argv[3]);
+        if (!stop_event) {
+            FreeLibrary(library);
+            return 3;
+        }
+    }
+
     int status = 3;
     if (hid_init_fn && hid_exit_fn && hid_open_fn && hid_close_fn &&
         hid_write_fn && hid_read_fn && !hid_init_fn()) {
         R1Transport device = hid_open_fn(0x2047, 0x0301, NULL);
         if (device) {
-            if (SetConsoleCtrlHandler(stop_handler, TRUE)) {
+            if (stop_event || SetConsoleCtrlHandler(stop_handler, TRUE)) {
                 status = r1_run_reader(device, mode);
                 SetConsoleCtrlHandler(stop_handler, FALSE);
             }
@@ -113,6 +132,7 @@ int wmain(int argc, wchar_t **argv) {
         }
         hid_exit_fn();
     }
+    if (stop_event) CloseHandle(stop_event);
     FreeLibrary(library);
     return status;
 }

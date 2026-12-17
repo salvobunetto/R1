@@ -15,8 +15,8 @@ namespace R1KeyboardEmulator
         private static readonly Color ReadFeedbackIdleColor = Color.White;
         private static readonly Color ReadFeedbackActiveColor = Color.FromArgb(34, 197, 94);
 
-        private R1Device? _device;
-        private R1DeviceMonitor? _monitor;
+        private SharedReader? _device;
+        private bool _closing;
         private readonly System.Windows.Forms.Timer _lastReadClearTimer;
         private readonly System.Windows.Forms.Timer _readFeedbackTimer;
         private int _readFeedbackTick;
@@ -47,49 +47,17 @@ namespace R1KeyboardEmulator
 
         void ConnectReader()
         {
-            if (_device != null)
+            if (_device != null || _closing)
                 return;
 
-            _device = new R1Device
+            _device = new SharedReader((source, value) =>
             {
-                KeyboardEnabledForUHF = true,
-                KeyboardEnabledForNFC = true,
-                ForceUppercase = true,
-            };
-
-            _device.UhfTagRead += (s, eTag) =>
-            {
-                Debug.WriteLine("UHF: " + eTag.EPC);
-                try { TypeText(eTag.EPC); }
-                catch (Exception ex) { Debug.WriteLine("UHF keyboard error: " + ex.Message); }
-                AppendLog("RFID", eTag.EPC);
-            };
-
-            _device.NfcTagRead += (s, eNfc) =>
-            {
-                Debug.WriteLine("NFC: " + eNfc.UID);
-                string uid = string.Concat("C", eNfc.UID);
-                try { TypeText(uid); }
-                catch (Exception ex) { Debug.WriteLine("NFC keyboard error: " + ex.Message); }
-                AppendLog("NFC", uid);
-            };
-
-            _device.ConnectionChanged += (s, e) => SetStatus(BuildStatusText());
-
+                if (_closing) return;
+                try { TypeText(value); }
+                catch (Exception ex) { Debug.WriteLine("Keyboard error: " + ex.Message); }
+                AppendLog(source, value);
+            }, SetStatus);
             ApplyReaderOptions();
-
-            if (_device.Connect())
-            {
-                _device.StartEnabledModules();
-                SetStatus("R1 connesso");
-            }
-            else
-            {
-                SetStatus("R1 non connesso, riconnessione automatica attiva");
-            }
-
-            _monitor = new R1DeviceMonitor(_device);
-            _monitor.Start();
         }
 
         public static void TypeText(string text, bool appendEnter = true)
@@ -108,21 +76,7 @@ namespace R1KeyboardEmulator
             if (_device == null)
                 return;
 
-            ApplyReaderDelayOptions();
-            _device.SetUhfEnabled(checkBoxRfid.Checked);
-            _device.SetNfcEnabled(checkBoxNfc.Checked);
-            SetStatus(BuildStatusText());
-        }
-
-        private void ApplyReaderDelayOptions()
-        {
-            if (_device == null)
-                return;
-
-            _device.UhfPollIntervalMs = (int)numericRfidPollDelay.Value;
-            _device.NfcPollIntervalMs = (int)numericNfcPollDelay.Value;
-            _device.UhfRepeatSuppressMs = (int)numericRfidRepeatDelay.Value;
-            _device.NfcRepeatSuppressMs = (int)numericNfcRepeatDelay.Value;
+            _device.SetModes(checkBoxNfc.Checked, checkBoxRfid.Checked);
         }
 
         private void LoadSettingsToUi()
@@ -143,10 +97,6 @@ namespace R1KeyboardEmulator
         {
             checkBoxRfid.Checked = settings.RfidEnabled;
             checkBoxNfc.Checked = settings.NfcEnabled;
-            SetNumericValue(numericRfidPollDelay, settings.RfidPollDelayMs);
-            SetNumericValue(numericNfcPollDelay, settings.NfcPollDelayMs);
-            SetNumericValue(numericRfidRepeatDelay, settings.RfidRepeatDelayMs);
-            SetNumericValue(numericNfcRepeatDelay, settings.NfcRepeatDelayMs);
         }
 
         private ReaderSettings BuildCurrentSettings()
@@ -154,11 +104,7 @@ namespace R1KeyboardEmulator
             return new ReaderSettings
             {
                 RfidEnabled = checkBoxRfid.Checked,
-                NfcEnabled = checkBoxNfc.Checked,
-                RfidPollDelayMs = (int)numericRfidPollDelay.Value,
-                NfcPollDelayMs = (int)numericNfcPollDelay.Value,
-                RfidRepeatDelayMs = (int)numericRfidRepeatDelay.Value,
-                NfcRepeatDelayMs = (int)numericNfcRepeatDelay.Value
+                NfcEnabled = checkBoxNfc.Checked
             };
         }
 
@@ -177,18 +123,24 @@ namespace R1KeyboardEmulator
             }
         }
 
-        private static void SetNumericValue(NumericUpDown numeric, int value)
+        protected override async void OnFormClosing(FormClosingEventArgs e)
         {
-            decimal clampedValue = Math.Min(Math.Max(value, numeric.Minimum), numeric.Maximum);
-            numeric.Value = clampedValue;
-        }
+            if (_device != null || _closing)
+            {
+                e.Cancel = true;
+                if (_closing) return;
+                _closing = true;
+                Enabled = false;
+                await Task.Yield();
+                try { await _device!.DisposeAsync(); }
+                catch (Exception ex) { Debug.WriteLine("Reader stop error: " + ex.Message); }
+                finally { _device = null; _closing = false; }
+                Close();
+                return;
+            }
 
-        protected override void OnFormClosing(FormClosingEventArgs e)
-        {
             _lastReadClearTimer.Dispose();
             _readFeedbackTimer.Dispose();
-            _monitor?.Dispose();
-            _device?.Dispose();
             base.OnFormClosing(e);
         }
 
@@ -212,21 +164,13 @@ namespace R1KeyboardEmulator
 
         private void checkBoxRfid_CheckedChanged(object sender, EventArgs e)
         {
-            _device?.SetUhfEnabled(checkBoxRfid.Checked);
+            if (!_loadingSettings) ApplyReaderOptions();
             SaveCurrentSettings();
-            SetStatus(BuildStatusText());
         }
 
         private void checkBoxNfc_CheckedChanged(object sender, EventArgs e)
         {
-            _device?.SetNfcEnabled(checkBoxNfc.Checked);
-            SaveCurrentSettings();
-            SetStatus(BuildStatusText());
-        }
-
-        private void readingDelay_ValueChanged(object sender, EventArgs e)
-        {
-            ApplyReaderDelayOptions();
+            if (!_loadingSettings) ApplyReaderOptions();
             SaveCurrentSettings();
         }
 
@@ -246,14 +190,6 @@ namespace R1KeyboardEmulator
             ApplyReaderOptions();
             SaveCurrentSettings();
             SetStatus("Impostazioni ripristinate");
-        }
-
-        private string BuildStatusText()
-        {
-            string connection = _device?.IsConnected == true ? "Connesso" : "In attesa del lettore";
-            string rfid = checkBoxRfid.Checked ? "RFID attivo" : "RFID disattivato";
-            string nfc = checkBoxNfc.Checked ? "NFC attivo" : "NFC disattivato";
-            return $"{connection} - {rfid} - {nfc}";
         }
 
         private void SetStatus(string message)

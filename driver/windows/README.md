@@ -12,4 +12,4 @@ La DLL HIDAPI già presente nel branch Windows è a 32 bit. Per altre architettu
 
 Le modalità NFC, UHF e combinata usano lo stesso codice C dell'helper Mac e producono gli stessi eventi UID ed EPC. Il trasporto Windows aggiunge il byte report ID zero richiesto da HIDAPI.
 
-`legacy/` conserva il backend C# e i wrapper della DLL del produttore come riferimento. L'app WinForms esistente continua a usare quel backend sul suo branch. Il lettore HID condiviso è disponibile come eseguibile separato.
+L'app WinForms compila e avvia questo helper. Il quarto argomento interno è il nome dell'evento Windows di stop con ripristino automatico. `legacy/` conserva il precedente backend C# come riferimento.
