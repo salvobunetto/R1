@@ -5,10 +5,10 @@ namespace R1KeyboardEmulator
 {
     public partial class Form1 : Form
     {
-        private const int ExpandedClientHeight = 391;
-        private const int CollapsedClientHeight = 280;
-        private const int ExpandedTabHeight = 343;
-        private const int CollapsedTabHeight = 232;
+        private const int ExpandedClientHeight = 431;
+        private const int CollapsedClientHeight = 320;
+        private const int ExpandedTabHeight = 383;
+        private const int CollapsedTabHeight = 272;
         private const int ReadFeedbackIntervalMs = 120;
         private const int ReadFeedbackTicks = 7;
 
@@ -17,6 +17,8 @@ namespace R1KeyboardEmulator
 
         private SharedReader? _device;
         private bool _closing;
+        private bool _serviceRequested = true;
+        private bool _serviceCommandRunning;
         private readonly System.Windows.Forms.Timer _lastReadClearTimer;
         private readonly System.Windows.Forms.Timer _readFeedbackTimer;
         private int _readFeedbackTick;
@@ -71,12 +73,76 @@ namespace R1KeyboardEmulator
                 SendKeys.SendWait("{ENTER}");
         }
 
-        private void ApplyReaderOptions()
+        private async void ApplyReaderOptions()
         {
-            if (_device == null)
-                return;
+            UpdateServiceButtons();
+            if (_device == null || _closing || !_serviceRequested) return;
+            try
+            {
+                if (HasReadingMode)
+                    await _device.ConnectAsync(checkBoxNfc.Checked, checkBoxRfid.Checked);
+                else
+                {
+                    await _device.DisconnectAsync();
+                    SetStatus("Seleziona NFC, RFID o entrambi");
+                }
+            }
+            catch (Exception ex) { ShowServiceError(ex); }
+        }
 
-            _device.SetModes(checkBoxNfc.Checked, checkBoxRfid.Checked);
+        private bool HasReadingMode => checkBoxNfc.Checked || checkBoxRfid.Checked;
+
+        private void UpdateServiceButtons()
+        {
+            bool ready = _device != null && !_serviceCommandRunning && !_closing;
+            buttonConnectService.Enabled = ready && !_serviceRequested && HasReadingMode;
+            buttonDisconnectService.Enabled = ready && _serviceRequested && HasReadingMode;
+            buttonRestartService.Enabled = ready && _serviceRequested && HasReadingMode;
+            tabPageSettings.Enabled = !_serviceCommandRunning;
+        }
+
+        private async Task RunServiceCommandAsync(Func<SharedReader, Task> command)
+        {
+            if (_device is not { } device || _serviceCommandRunning || _closing) return;
+            _serviceCommandRunning = true;
+            UpdateServiceButtons();
+            try { await command(device); }
+            catch (Exception ex) { ShowServiceError(ex); }
+            finally
+            {
+                _serviceCommandRunning = false;
+                UpdateServiceButtons();
+            }
+        }
+
+        private async void buttonConnectService_Click(object sender, EventArgs e)
+        {
+            await RunServiceCommandAsync(async device =>
+            {
+                await device.ConnectAsync(checkBoxNfc.Checked, checkBoxRfid.Checked);
+                _serviceRequested = true;
+            });
+        }
+
+        private async void buttonDisconnectService_Click(object sender, EventArgs e)
+        {
+            await RunServiceCommandAsync(async device =>
+            {
+                _serviceRequested = false;
+                await device.DisconnectAsync();
+                SetStatus("Servizio disconnesso");
+            });
+        }
+
+        private async void buttonRestartService_Click(object sender, EventArgs e)
+        {
+            await RunServiceCommandAsync(device => device.RestartAsync());
+        }
+
+        private void ShowServiceError(Exception ex)
+        {
+            Debug.WriteLine("R1: " + ex.Message);
+            SetStatus("Errore servizio R1: " + ex.Message);
         }
 
         private void LoadSettingsToUi()
@@ -189,7 +255,6 @@ namespace R1KeyboardEmulator
 
             ApplyReaderOptions();
             SaveCurrentSettings();
-            SetStatus("Impostazioni ripristinate");
         }
 
         private void SetStatus(string message)

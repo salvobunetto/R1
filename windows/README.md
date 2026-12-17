@@ -29,4 +29,6 @@ WinForms usa la stessa DLL del [client per Retail](Retail/README.md) per control
 3. Porta il cursore nel campo di destinazione, ad esempio in Blocco note, poi avvicina il tag al lettore. Il codice viene digitato nel campo attivo e seguito da Invio.
 4. Nell’app, usa **Copia** per copiare l’ultimo codice o **Mostra storico** per vedere ora, tipo e codice delle letture della sessione.
 
+Nella scheda **Lettura**, **Disconnetti** ferma la lettura e i tentativi automatici. **Connetti** riprende la lettura con le modalità selezionate in **Impostazioni**. **Riavvia servizio** chiude e riavvia la sessione corrente. Lo stato sopra i comandi indica quando il lettore è pronto oppure in attesa.
+
 La scheda **Impostazioni** salva le modalità abilitate in `%APPDATA%\R1KeyboardEmulator\reader-settings.json`. Gli intervalli e il filtro dei duplicati sono quelli del nucleo comune. Le vecchie preferenze sui ritardi vengono ignorate. Quando cambi modalità o chiudi l'app, la sessione corrente riceve il segnale di arresto e ha tempo di chiudere l'inventario UHF.

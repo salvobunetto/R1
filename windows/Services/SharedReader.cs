@@ -19,7 +19,7 @@ internal sealed class SharedReader : IAsyncDisposable
             ReaderState.Reading => "R1 connesso · lettura attiva",
             ReaderState.Waiting => "R1 non connesso · riconnessione automatica",
             ReaderState.Busy => "Lettore occupato · nuovo tentativo",
-            _ => "Lettura disattivata",
+            _ => "Servizio disconnesso",
         }), null);
         client.LogReceived += entry =>
         {
@@ -29,17 +29,11 @@ internal sealed class SharedReader : IAsyncDisposable
         };
     }
 
-    public async void SetModes(bool nfc, bool uhf)
-    {
-        try
-        {
-            if (nfc || uhf)
-                await client.ConnectAsync(nfc && uhf ? ReadingMode.Both : nfc ? ReadingMode.Nfc : ReadingMode.Rfid);
-            else
-                await client.DisconnectAsync();
-        }
-        catch (Exception ex) { Debug.WriteLine("R1: " + ex.Message); }
-    }
+    public Task ConnectAsync(bool nfc, bool uhf) =>
+        client.ConnectAsync(nfc && uhf ? ReadingMode.Both : nfc ? ReadingMode.Nfc : ReadingMode.Rfid);
+
+    public Task DisconnectAsync() => client.DisconnectAsync();
+    public Task RestartAsync() => client.RestartAsync();
 
     public ValueTask DisposeAsync() => client.DisposeAsync();
 }

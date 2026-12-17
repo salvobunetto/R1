@@ -40,6 +40,9 @@ namespace R1KeyboardEmulator
             checkBoxRfid = new CheckBox();
             checkBoxNfc = new CheckBox();
             labelStatus = new Label();
+            buttonConnectService = new Button();
+            buttonDisconnectService = new Button();
+            buttonRestartService = new Button();
             labelLastRead = new Label();
             textBoxLastRead = new TextBox();
             buttonCopyLastRead = new Button();
@@ -67,7 +70,7 @@ namespace R1KeyboardEmulator
             tabControlMain.Location = new Point(12, 36);
             tabControlMain.Name = "tabControlMain";
             tabControlMain.SelectedIndex = 0;
-            tabControlMain.Size = new Size(411, 232);
+            tabControlMain.Size = new Size(411, 272);
             tabControlMain.TabIndex = 1;
             // 
             // tabPageReader
@@ -77,12 +80,15 @@ namespace R1KeyboardEmulator
             tabPageReader.Controls.Add(textBoxLastRead);
             tabPageReader.Controls.Add(labelLastRead);
             tabPageReader.Controls.Add(labelStatus);
+            tabPageReader.Controls.Add(buttonConnectService);
+            tabPageReader.Controls.Add(buttonDisconnectService);
+            tabPageReader.Controls.Add(buttonRestartService);
             tabPageReader.Controls.Add(panelReadFeedback);
             tabPageReader.Controls.Add(listViewReadHistory);
             tabPageReader.Location = new Point(4, 24);
             tabPageReader.Name = "tabPageReader";
             tabPageReader.Padding = new Padding(3);
-            tabPageReader.Size = new Size(403, 204);
+            tabPageReader.Size = new Size(403, 244);
             tabPageReader.TabIndex = 0;
             tabPageReader.Text = "Lettura";
             tabPageReader.UseVisualStyleBackColor = true;
@@ -95,7 +101,7 @@ namespace R1KeyboardEmulator
             tabPageSettings.Location = new Point(4, 24);
             tabPageSettings.Name = "tabPageSettings";
             tabPageSettings.Padding = new Padding(3);
-            tabPageSettings.Size = new Size(403, 204);
+            tabPageSettings.Size = new Size(403, 244);
             tabPageSettings.TabIndex = 1;
             tabPageSettings.Text = "Impostazioni";
             tabPageSettings.UseVisualStyleBackColor = true;
@@ -106,7 +112,7 @@ namespace R1KeyboardEmulator
             listViewReadHistory.FullRowSelect = true;
             listViewReadHistory.HeaderStyle = ColumnHeaderStyle.Nonclickable;
             listViewReadHistory.HideSelection = false;
-            listViewReadHistory.Location = new Point(8, 135);
+            listViewReadHistory.Location = new Point(8, 175);
             listViewReadHistory.MultiSelect = false;
             listViewReadHistory.Name = "listViewReadHistory";
             listViewReadHistory.Size = new Size(387, 86);
@@ -134,7 +140,7 @@ namespace R1KeyboardEmulator
             // 
             panelReadFeedback.BackColor = Color.White;
             panelReadFeedback.BorderStyle = BorderStyle.FixedSingle;
-            panelReadFeedback.Location = new Point(8, 38);
+            panelReadFeedback.Location = new Point(8, 78);
             panelReadFeedback.Name = "panelReadFeedback";
             panelReadFeedback.Size = new Size(387, 8);
             panelReadFeedback.TabIndex = 18;
@@ -173,11 +179,44 @@ namespace R1KeyboardEmulator
             labelStatus.Size = new Size(387, 23);
             labelStatus.TabIndex = 3;
             labelStatus.Text = "Avvio...";
+            //
+            // buttonConnectService
+            //
+            buttonConnectService.Enabled = false;
+            buttonConnectService.Location = new Point(8, 38);
+            buttonConnectService.Name = "buttonConnectService";
+            buttonConnectService.Size = new Size(95, 29);
+            buttonConnectService.TabIndex = 0;
+            buttonConnectService.Text = "Connetti";
+            buttonConnectService.UseVisualStyleBackColor = true;
+            buttonConnectService.Click += buttonConnectService_Click;
+            //
+            // buttonDisconnectService
+            //
+            buttonDisconnectService.Enabled = false;
+            buttonDisconnectService.Location = new Point(109, 38);
+            buttonDisconnectService.Name = "buttonDisconnectService";
+            buttonDisconnectService.Size = new Size(95, 29);
+            buttonDisconnectService.TabIndex = 1;
+            buttonDisconnectService.Text = "Disconnetti";
+            buttonDisconnectService.UseVisualStyleBackColor = true;
+            buttonDisconnectService.Click += buttonDisconnectService_Click;
+            //
+            // buttonRestartService
+            //
+            buttonRestartService.Enabled = false;
+            buttonRestartService.Location = new Point(210, 38);
+            buttonRestartService.Name = "buttonRestartService";
+            buttonRestartService.Size = new Size(125, 29);
+            buttonRestartService.TabIndex = 2;
+            buttonRestartService.Text = "Riavvia servizio";
+            buttonRestartService.UseVisualStyleBackColor = true;
+            buttonRestartService.Click += buttonRestartService_Click;
             // 
             // labelLastRead
             // 
             labelLastRead.AutoSize = true;
-            labelLastRead.Location = new Point(8, 53);
+            labelLastRead.Location = new Point(8, 93);
             labelLastRead.Name = "labelLastRead";
             labelLastRead.Size = new Size(77, 15);
             labelLastRead.TabIndex = 4;
@@ -185,7 +224,7 @@ namespace R1KeyboardEmulator
             // 
             // textBoxLastRead
             // 
-            textBoxLastRead.Location = new Point(8, 72);
+            textBoxLastRead.Location = new Point(8, 112);
             textBoxLastRead.Name = "textBoxLastRead";
             textBoxLastRead.ReadOnly = true;
             textBoxLastRead.Size = new Size(288, 23);
@@ -194,7 +233,7 @@ namespace R1KeyboardEmulator
             // buttonCopyLastRead
             // 
             buttonCopyLastRead.Enabled = false;
-            buttonCopyLastRead.Location = new Point(302, 71);
+            buttonCopyLastRead.Location = new Point(302, 111);
             buttonCopyLastRead.Name = "buttonCopyLastRead";
             buttonCopyLastRead.Size = new Size(85, 25);
             buttonCopyLastRead.TabIndex = 6;
@@ -207,7 +246,7 @@ namespace R1KeyboardEmulator
             buttonToggleLog.FlatAppearance.BorderSize = 0;
             buttonToggleLog.FlatStyle = FlatStyle.Flat;
             buttonToggleLog.ForeColor = SystemColors.GrayText;
-            buttonToggleLog.Location = new Point(298, 104);
+            buttonToggleLog.Location = new Point(298, 144);
             buttonToggleLog.Name = "buttonToggleLog";
             buttonToggleLog.Size = new Size(97, 25);
             buttonToggleLog.TabIndex = 16;
@@ -248,7 +287,7 @@ namespace R1KeyboardEmulator
             // 
             AutoScaleDimensions = new SizeF(7F, 15F);
             AutoScaleMode = AutoScaleMode.Font;
-            ClientSize = new Size(435, 280);
+            ClientSize = new Size(435, 320);
             Controls.Add(tabControlMain);
             Controls.Add(label1);
             FormBorderStyle = FormBorderStyle.FixedSingle;
@@ -279,6 +318,9 @@ namespace R1KeyboardEmulator
         private CheckBox checkBoxRfid;
         private CheckBox checkBoxNfc;
         private Label labelStatus;
+        private Button buttonConnectService;
+        private Button buttonDisconnectService;
+        private Button buttonRestartService;
         private Label labelLastRead;
         private TextBox textBoxLastRead;
         private Button buttonCopyLastRead;
