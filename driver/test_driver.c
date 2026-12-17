@@ -4,7 +4,30 @@
 #include "r1_presence.h"
 #include "r1_commands.h"
 
+#include "r1_uhf_presence.h"
+
+static int removals;
+static void check_removed(const char *id) {
+    assert(strcmp(id, "AA") == 0);
+    ++removals;
+}
+
+static void test_multi_epc(void) {
+    R1UhfPresence state = {0};
+    for (int i = 0; i < 40; ++i)
+        assert(r1_uhf_poll(&state, i % 2 ? "BB" : "AA", i * 0.3, check_removed) == (i < 2));
+    for (int i = 12; i <= 21; ++i)
+        assert(r1_uhf_poll(&state, "BB", i, check_removed) == 0);
+    assert(removals == 1);
+    assert(r1_uhf_poll(&state, "AA", 22, check_removed) == 1);
+    assert(r1_uhf_poll(&state, "BB", 22.1, NULL) == 0);
+    for (int i = 23; i <= 25; ++i) r1_uhf_poll(&state, NULL, i, NULL);
+    assert(!state.head);
+    r1_uhf_clear(&state);
+}
+
 int main(void) {
+    test_multi_epc();
     uint8_t report[64], reply[64], payload[64];
     size_t size = 0;
     const uint8_t version[] = {2};
