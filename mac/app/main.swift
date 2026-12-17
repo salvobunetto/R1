@@ -44,7 +44,7 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let title = NSTextField(labelWithString: "R1 / Prova lettore"); title.font = .systemFont(ofSize: 28, weight: .bold); root.addArrangedSubview(title)
         let subtitle = NSTextField(labelWithString: "NFC Type A · UHF · USB nativo"); subtitle.textColor = .secondaryLabelColor; root.addArrangedSubview(subtitle)
         let row = NSStackView(); row.spacing = 10
-        for (name, tag) in [("Verifica lettore", 0), ("Leggi NFC", 1), ("Leggi UHF", 2)] { let b = NSButton(title: name, target: self, action: #selector(start(_:))); b.tag = tag; b.bezelStyle = .rounded; row.addArrangedSubview(b); actions.append(b) }
+        for (name, tag) in [("Verifica lettore", 0), ("Leggi NFC", 1), ("Leggi UHF", 2), ("NFC + UHF", 4)] { let b = NSButton(title: name, target: self, action: #selector(start(_:))); b.tag = tag; b.bezelStyle = .rounded; row.addArrangedSubview(b); actions.append(b) }
         stop = NSButton(title: "Ferma", target: self, action: #selector(cancel)); stop.bezelStyle = .rounded; stop.isEnabled = false; row.addArrangedSubview(stop); root.addArrangedSubview(row)
         continuous.state = .on; root.addArrangedSubview(continuous)
         let typingRow = NSStackView(); typingRow.spacing = 10
@@ -117,18 +117,20 @@ final class App: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
     @objc func start(_ sender: NSButton) {
         guard task == nil else { return }
-        let base = ["version", "nfc", "uhf", "power-get"][sender.tag]
-        let looping = (sender.tag == 1 || sender.tag == 2) && continuous.state == .on
-        let mode = base + (looping ? "-continuous" : "")
+        let base = ["version", "nfc", "uhf", "power-get", "combined"][sender.tag]
+        let combined = base == "combined"
+        let repeated = (base == "nfc" || base == "uhf") && continuous.state == .on
+        let looping = repeated || combined
+        let mode = base + (repeated ? "-continuous" : "")
         guard let helper = Bundle.main.url(forResource: "r1_hid", withExtension: nil) else { status.stringValue = "Strumento di lettura mancante"; return }
         readCount = 0; continuous.isEnabled = false; beep.isEnabled = false; uhfPower.isEnabled = false; powerChoice.isEnabled = false; started = Date(); lastActivity = Date()
         output = ""; log.string = ""; identifier = ""; result.stringValue = "—"; copy.isEnabled = false; cancelled = false; timedOut = false
         status.stringValue = "Prova in corso…"; status.textColor = .labelColor
-        detail.stringValue = mode.hasPrefix("nfc") ? "Appoggia un tag NFC Type A e lascialo fermo." : mode.hasPrefix("uhf") ? "Avvicina un tag UHF. Al termine invio il comando di arresto." : mode == "power-get" ? "Leggo la potenza UHF corrente senza modificarla." : "Verifico apertura HID e versione del lettore."
+        detail.stringValue = combined ? "Avvicina un tag NFC Type A o UHF. Premi Ferma per terminare." : mode.hasPrefix("nfc") ? "Appoggia un tag NFC Type A e lascialo fermo." : mode.hasPrefix("uhf") ? "Avvicina un tag UHF. Al termine invio il comando di arresto." : mode == "power-get" ? "Leggo la potenza UHF corrente senza modificarla." : "Verifico apertura HID e versione del lettore."
         actions.forEach { $0.isEnabled = false }; stop.isEnabled = true
         let process = Process(); process.executableURL = helper; process.arguments = ["--" + mode]
-        var env = ProcessInfo.processInfo.environment; env["R1_READ_BEEP"] = (sender.tag == 1 || sender.tag == 2) && beep.state == .on ? "1" : "0"
-        if sender.tag == 2 && powerChoice.state == .off { env["R1_UHF_POWER_DBM"] = String(Int(uhfPower.doubleValue.rounded())) }
+        var env = ProcessInfo.processInfo.environment; env["R1_READ_BEEP"] = (combined || sender.tag == 1 || sender.tag == 2) && beep.state == .on ? "1" : "0"
+        if (combined || sender.tag == 2) && powerChoice.state == .off { env["R1_UHF_POWER_DBM"] = String(Int(uhfPower.doubleValue.rounded())) }
         else { env.removeValue(forKey: "R1_UHF_POWER_DBM") }
         process.environment = env
         let pipe = Pipe(); process.standardOutput = pipe; process.standardError = pipe; task = process

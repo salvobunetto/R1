@@ -12,7 +12,7 @@ static void prop(IOHIDDeviceRef d, CFStringRef key) {
 }
 int main(int argc,char **argv){
  setvbuf(stdout,NULL,_IOLBF,0);
- if(argc>2||(argc==2&&strcmp(argv[1],"--version")&&strcmp(argv[1],"--nfc")&&strcmp(argv[1],"--uhf")&&strcmp(argv[1],"--nfc-continuous")&&strcmp(argv[1],"--uhf-continuous")&&strcmp(argv[1],"--sound-check")&&strcmp(argv[1],"--power-get")&&strcmp(argv[1],"--power-check"))){fprintf(stderr,"Uso: %s [--version|--nfc|--uhf|--nfc-continuous|--uhf-continuous]\n",argv[0]);return 64;}
+ if(argc>2||(argc==2&&strcmp(argv[1],"--version")&&strcmp(argv[1],"--nfc")&&strcmp(argv[1],"--uhf")&&strcmp(argv[1],"--nfc-continuous")&&strcmp(argv[1],"--uhf-continuous")&&strcmp(argv[1],"--combined")&&strcmp(argv[1],"--sound-check")&&strcmp(argv[1],"--power-get")&&strcmp(argv[1],"--power-check"))){fprintf(stderr,"Uso: %s [--version|--nfc|--uhf|--nfc-continuous|--uhf-continuous|--combined]\n",argv[0]);return 64;}
  IOHIDManagerRef m=IOHIDManagerCreate(kCFAllocatorDefault,kIOHIDOptionsTypeNone);
  int vid=0x2047,pid=0x0301;CFNumberRef v=CFNumberCreate(NULL,kCFNumberIntType,&vid),p=CFNumberCreate(NULL,kCFNumberIntType,&pid);
  const void *keys[]={CFSTR(kIOHIDVendorIDKey),CFSTR(kIOHIDProductIDKey)};const void *vals[]={v,p};
