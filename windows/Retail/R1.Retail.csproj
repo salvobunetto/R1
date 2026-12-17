@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <Content Include="../hidapi.dll" Link="hidapi.dll"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <Content Include="$(IntermediateOutputPath)r1-hid.exe" Link="r1-hid.exe"
+             CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="BuildSharedReader" BeforeTargets="AssignTargetPaths"
+          Condition="'$(OS)' == 'Windows_NT' and '$(DesignTimeBuild)' != 'true'">
+    <MakeDir Directories="$(IntermediateOutputPath)" />
+    <Exec Command="call &quot;$(MSBuildProjectDirectory)\..\build-reader.cmd&quot; &quot;$(MSBuildProjectDirectory)\$(IntermediateOutputPath)r1-hid.exe&quot;" />
+  </Target>
+</Project>

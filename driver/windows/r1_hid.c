@@ -15,10 +15,16 @@ static int (__cdecl *hid_write_fn)(R1Transport, const unsigned char *, size_t);
 static int (__cdecl *hid_read_fn)(R1Transport, unsigned char *, size_t, int);
 static volatile LONG stop_requested;
 static HANDLE stop_event;
+static HANDLE owner_process;
 
 static void check_stop_event(void) {
     if (stop_event && WaitForSingleObject(stop_event, 0) == WAIT_OBJECT_0)
         InterlockedExchange(&stop_requested, 1);
+    if (owner_process && WaitForSingleObject(owner_process, 0) == WAIT_OBJECT_0) {
+        CloseHandle(owner_process);
+        owner_process = NULL;
+        InterlockedExchange(&stop_requested, 1);
+    }
 }
 #define interrupted stop_requested /* The reader runs on the main thread. */
 
@@ -76,7 +82,7 @@ int wmain(int argc, wchar_t **argv) {
     const char *modes[] = {"--version", "--nfc", "--uhf", "--nfc-continuous",
                           "--uhf-continuous", "--combined", "--power-get"};
     const char *mode = NULL;
-    if (argc == 3 || argc == 4) {
+    if (argc >= 3 && argc <= 5) {
         for (size_t i = 0; i < sizeof modes / sizeof modes[0]; ++i) {
             char input[32];
             if (WideCharToMultiByte(CP_UTF8, 0, argv[2], -1, input, sizeof input, NULL, NULL)
@@ -87,8 +93,21 @@ int wmain(int argc, wchar_t **argv) {
         }
     }
     if (!mode) {
-        fputs("Uso: r1-hid.exe <percorso hidapi.dll> --version|--nfc|--uhf|--nfc-continuous|--uhf-continuous|--combined|--power-get [stop-event]\n", stderr);
+        fputs("Uso: r1-hid.exe <percorso hidapi.dll> --version|--nfc|--uhf|--nfc-continuous|--uhf-continuous|--combined|--power-get [stop-event [owner-pid]]\n", stderr);
         return 64;
+    }
+
+    HANDLE mutex = CreateMutexW(NULL, FALSE, L"Global\\R1NativeReader-2047-0301");
+    if (!mutex) {
+        DWORD error = GetLastError();
+        fprintf(stderr, "Accesso al blocco del lettore R1 non riuscito (errore %lu).\n", error);
+        return error == ERROR_ACCESS_DENIED ? 5 : 3;
+    }
+    DWORD lock = WaitForSingleObject(mutex, 0);
+    if (lock != WAIT_OBJECT_0 && lock != WAIT_ABANDONED) {
+        fputs("Lettore R1 occupato da un altro processo nativo.\n", stderr);
+        CloseHandle(mutex);
+        return lock == WAIT_TIMEOUT ? 5 : 3;
     }
 
     wchar_t path[32768];
@@ -108,12 +127,22 @@ int wmain(int argc, wchar_t **argv) {
     hid_write_fn = (void *)GetProcAddress(library, "hid_write");
     hid_read_fn = (void *)GetProcAddress(library, "hid_read_timeout");
 
-    if (argc == 4) {
+    if (argc >= 4) {
         stop_event = OpenEventW(SYNCHRONIZE, FALSE, argv[3]);
         if (!stop_event) {
             FreeLibrary(library);
             return 3;
         }
+    }
+    if (argc == 5) {
+        wchar_t *end;
+        unsigned long pid = wcstoul(argv[4], &end, 10);
+        if (!pid || *end || !(owner_process = OpenProcess(SYNCHRONIZE, FALSE, pid))) {
+            fputs("Il processo proprietario della sessione R1 non è più accessibile.\n", stderr);
+            return 3;
+        }
+        check_stop_event();
+        if (interrupted) return 0;
     }
 
     int status = 3;
@@ -133,6 +162,9 @@ int wmain(int argc, wchar_t **argv) {
         hid_exit_fn();
     }
     if (stop_event) CloseHandle(stop_event);
+    if (owner_process) CloseHandle(owner_process);
     FreeLibrary(library);
+    ReleaseMutex(mutex);
+    CloseHandle(mutex);
     return status;
 }

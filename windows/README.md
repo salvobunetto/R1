@@ -20,6 +20,8 @@ dotnet build .\R1KeyboardEmulator.sln -c Release
 
 Puoi anche aprire `R1KeyboardEmulator.sln` in Visual Studio con il carico di lavoro **Sviluppo desktop .NET** e avviare con **F5**. La build compila `r1-hid.exe` e copia `hidapi.dll` accanto all'app. Il lettore usa gli stessi comandi, parser e filtri NFC/UHF dell'app Mac.
 
+WinForms usa la stessa DLL del [client per Retail](Retail/README.md) per controllare il Core C condiviso.
+
 ## Utilizzo
 
 1. Collega il lettore R1 e avvia l’app. Nella scheda **Lettura**, verifica che il lettore risulti connesso. Se viene scollegato, l’app tenta di riconnetterlo automaticamente.

@@ -14,9 +14,19 @@ jobs:
         shell: pwsh
         run: |
           $out = 'windows/bin/Release/net8.0-windows/win-x86'
-          foreach ($file in 'R1KeyboardEmulator.exe', 'r1-hid.exe', 'hidapi.dll') {
+          foreach ($file in 'R1KeyboardEmulator.exe', 'R1.Retail.dll', 'r1-hid.exe', 'hidapi.dll') {
             if (!(Test-Path "$out/$file")) { throw "Missing $file" }
           }
           & "$out/r1-hid.exe" "$out/hidapi.dll" --version
           if ($LASTEXITCODE -ne 2) { throw "Expected missing reader (2), got $LASTEXITCODE" }
           exit 0
+      - run: dotnet build windows/Retail/R1.Retail.csproj -c Release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: R1.Retail-windows
+          if-no-files-found: error
+          path: |
+            windows/Retail/bin/Release/net8.0-windows/R1.Retail.dll
+            windows/Retail/bin/Release/net8.0-windows/r1-hid.exe
+            windows/Retail/bin/Release/net8.0-windows/hidapi.dll
+            windows/Retail/README.md
