@@ -1,0 +1,166 @@
+#ifndef R1_READER_H
+#define R1_READER_H
+
+/* The platform defines R1Transport, exchange_with_timeout, exchange,
+   monotonic_seconds, r1_pause and interrupted before including this file. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "r1_commands.h"
+#include "r1_presence.h"
+#include "r1_uhf_presence.h"
+
+/* UHFGetBeep A1/08, UHFSetBeep A1/07; HFBuzzerWork F2/03. */
+static int beep_requested=0, original_beep=-1, beep_changed=0;
+static int configure_sound(R1Transport d) {
+ unsigned char r[2048], get[]={8};size_t n=0;
+ if(exchange(d,0xa1,get,1,r,&n)||n!=2||r[0]!=8||r[1]>1){puts("SOUND_CONFIG_FAILED");return -1;}
+ original_beep=r[1];
+ if(original_beep){unsigned char off[]={7,0};beep_changed=1;
+ if(exchange(d,0xa1,off,2,r,&n)||n!=1||r[0]!=1){puts("SOUND_CONFIG_FAILED");return -1;}}
+ puts("SOUND_AUTO_DISABLED");return 0;
+}
+static void read_beep(R1Transport d){
+ if(!beep_requested||interrupted)return;
+ unsigned char r[2048],beep[]={3,0,55};size_t n=0;
+ int ok=!exchange(d,0xf2,beep,3,r,&n)&&n>=2&&r[0]==3&&r[1]==0;
+ puts(ok?"READ_BEEP_OK":"READ_BEEP_FAILED");
+}
+static int restore_sound(R1Transport d){
+ if(!beep_changed)return 0;
+ unsigned char r[2048],set[]={7,(unsigned char)original_beep};size_t n=0;int saved=interrupted;interrupted=0;
+ int ok=!exchange(d,0xa1,set,2,r,&n)&&n==1&&r[0]==1;interrupted=saved;
+ puts(ok?"SOUND_RESTORED":"SOUND_RESTORE_FAILED");return ok?0:-1;
+}
+static int get_uhf_power(R1Transport d,int *dbm){
+ unsigned char r[2048],empty=0;size_t n=0;
+ if(exchange(d,R1_UHF_GET_POWER,&empty,0,r,&n)||r1_parse_power(r,n,dbm))return -1;
+ printf("UHF_POWER_DBM=%d\n",*dbm);return 0;
+}
+static int set_uhf_power(R1Transport d,int dbm){
+ if(dbm<5||dbm>30)return -1;
+ unsigned char r[2048],bytes[6];size_t n=0;r1_power_payload(dbm,bytes);
+ int ok=!exchange(d,R1_UHF_SET_POWER,bytes,6,r,&n)&&n>=1&&r[0]==1;
+ printf("UHF_POWER_SET=%s %d\n",ok?"OK":"FAILED",dbm);return ok?0:-1;
+}
+static int original_power=-1,changed_power=0;
+static int configure_power(R1Transport d){
+ const char *v=getenv("R1_UHF_POWER_DBM");if(!v||!*v)return 0;
+ char *end=NULL;long selected=strtol(v,&end,10);if(*end||selected<5||selected>30)return -1;
+ if(get_uhf_power(d,&original_power))return -1;
+ if(selected!=original_power){changed_power=1;if(set_uhf_power(d,(int)selected))return -1;}
+ return 0;
+}
+static int restore_power(R1Transport d){
+ if(!changed_power)return 0;int saved=interrupted;interrupted=0;
+ int rc=set_uhf_power(d,original_power);interrupted=saved;
+ puts(rc?"UHF_POWER_RESTORE_FAILED":"UHF_POWER_RESTORED");return rc;
+}
+static void report_removed(const char *id){printf("REMOVED=%s\n",id);}
+static int continuous_read(R1Transport d, int read_nfc, int read_uhf) {
+ unsigned char reply[2048];
+ size_t n=0;
+ Presence nfc={0};
+ R1UhfPresence uhf={0};
+ int status=0;
+ int uhf_started=0;
+ if(read_nfc){
+  const uint8_t on=0x12;
+  if(exchange(d,R1_HF_COMMAND,&on,1,reply,&n)||n<2||reply[0]!=on||reply[1])return 4;
+ }
+ double last_response=monotonic_seconds();
+ puts("CONTINUOUS_READY");
+ int scan_uhf=!read_nfc;
+ while(!interrupted){
+  // Use one request at a time. Leave the HF antenna on across rounds.
+  const uint8_t nfc_request[]={0x41,0x52};
+  const uint8_t uhf_request[]={0,0x64};
+  int combined=read_nfc && read_uhf;
+  double timeout=combined ? (scan_uhf ? 0.250 : 0.150) : 1.0;
+  if(scan_uhf)uhf_started=1;
+  int rc=exchange_with_timeout(d,scan_uhf?R1_UHF_INVENTORY:R1_HF_COMMAND,
+       scan_uhf?uhf_request:nfc_request,2,reply,&n,timeout);
+  if(interrupted)break;
+  double now=monotonic_seconds();
+  if(!rc)last_response=now;
+  if(rc==-2 || now-last_response>=1.0){
+   const uint8_t version=2;
+   unsigned char health[2048];
+   size_t health_size=0;
+   if(rc==-2 || exchange(d,R1_HF_COMMAND,&version,1,health,&health_size) ||
+      health_size<3 || health[0]!=version || health[1]!=0){
+    if(!interrupted){puts("READER_CONNECTION_LOST");status=4;}
+    break;
+   }
+   last_response=monotonic_seconds();
+  }
+  char id[125]={0};
+  if(scan_uhf){
+   int found=!rc && !r1_parse_uhf_epc(reply,n,id,sizeof id);
+   int arrived=r1_uhf_poll(&uhf,found?id:NULL,now,report_removed);
+   if(arrived<0){puts("UHF_TRACKING_FAILED");status=4;break;}
+   if(arrived){printf("EPC=%s\n",id);read_beep(d);}
+  }else if(!rc && n>=2 && reply[0]==nfc_request[0]){
+   r1_parse_nfc_uid(reply,n,id,sizeof id);
+   if(presence_observe(&nfc,id,now)){printf("UID=%s\n",id);read_beep(d);}
+   if(presence_due(&nfc,now)){report_removed(nfc.id);presence_clear(&nfc);}
+  }
+  if(combined)scan_uhf=!scan_uhf;
+  puts("HEARTBEAT");
+  r1_pause(combined?0.035:0.15);
+ }
+ if(uhf_started){
+  const uint8_t empty=0;
+  int saved=interrupted;
+  interrupted=0;
+  int rc=exchange(d,R1_UHF_STOP,&empty,0,reply,&n);
+  interrupted=saved;
+  printf("UHF_STOP_RESPONSE=%s\n",rc?"MISSING":"RECEIVED");
+  if(rc)status=7;
+ }
+ r1_uhf_clear(&uhf);
+ puts("CONTINUOUS_STOPPED");
+ return status;
+}
+static int r1_run_reader(R1Transport d,const char *mode){
+ unsigned char reply[2048];size_t n=0;int status=4;
+ unsigned char ver=2;
+ if(exchange(d,0xf2,&ver,1,reply,&n)||n<3||reply[0]!=2||reply[1]!=0)goto done;
+ printf("HF_VERSION=");for(size_t i=2;i<n;i++)putchar(reply[i]>=32&&reply[i]<127?reply[i]:'.');puts("");status=0;if(!strcmp(mode,"--version"))goto done;
+ beep_requested=getenv("R1_READ_BEEP")&&strcmp(getenv("R1_READ_BEEP"),"1")==0;
+ if(beep_requested&&configure_sound(d)){status=8;goto done;}
+ if(!strcmp(mode,"--sound-check"))goto done;
+ if(!strcmp(mode,"--power-check")){if(configure_power(d))status=9;goto done;}
+ if(!strcmp(mode,"--power-get")){int dbm;if(get_uhf_power(d,&dbm))status=9;goto done;}
+ int combined=!strcmp(mode,"--combined");
+ if((combined||!strcmp(mode,"--uhf")||!strcmp(mode,"--uhf-continuous"))&&configure_power(d)){status=9;goto done;}
+ if(combined||!strcmp(mode,"--nfc-continuous")||!strcmp(mode,"--uhf-continuous")){status=continuous_read(d,combined||!strcmp(mode,"--nfc-continuous"),combined||!strcmp(mode,"--uhf-continuous"));goto done;}
+ if(!strcmp(mode,"--uhf")){
+ status=5;
+ for(int attempt=0;attempt<5&&!interrupted;attempt++){
+ unsigned char single[]={0x00,0x64};
+ if(!exchange(d,R1_UHF_INVENTORY,single,2,reply,&n)&&n>=7){
+ char id[125];
+ if(!r1_parse_uhf_epc(reply,n,id,sizeof id)){
+ printf("EPC=%s\n",id);read_beep(d);status=0;break;
+ }else puts("UHF frame ricevuto, struttura EPC non validata");
+ }
+ }
+ {unsigned char empty=0;int saved=interrupted;interrupted=0;
+ int stopped=exchange(d,0x8c,&empty,0,reply,&n);interrupted=saved;
+ printf("UHF_STOP_RESPONSE=%s\n",stopped?"MISSING":"RECEIVED");if(stopped)status=7;
+ }
+ goto done;
+ }
+ unsigned char on=0x12;if(exchange(d,0xf2,&on,1,reply,&n)||n<2||reply[0]!=on||reply[1]!=0){status=4;goto done;}
+ status=5;double end=monotonic_seconds()+10;
+ while(!interrupted&&monotonic_seconds()<end){unsigned char activate[]={0x41,0x52};
+ if(!exchange(d,R1_HF_COMMAND,activate,2,reply,&n)){
+ char id[125];if(!r1_parse_nfc_uid(reply,n,id,sizeof id)){printf("UID=%s\n",id);read_beep(d);status=0;break;}}
+ r1_pause(0.1);
+ }
+ if(status==5)puts("Nessun UID valido letto nella finestra NFC.");
+ done:if(restore_power(d))status=9;if(restore_sound(d))status=8;return status;
+}
+
+#endif

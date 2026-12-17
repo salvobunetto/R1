@@ -4,11 +4,11 @@ Questo repository separa la logica del lettore dalle interfacce delle piattaform
 
 | Branch | Contenuto |
 | --- | --- |
-| `main` | `driver/`: framing HID, comandi verificati, decodifica UID/EPC e filtro di presenza condivisi, senza API di sistema o interfaccia grafica |
-| `Mac` | Base `main` più `mac/`: trasporto IOKit, diagnostica e app AppKit |
-| `Windows` | Base `main` più `windows/`: app WinForms e integrazione con le DLL R1 del produttore |
+| `main` | `driver/`: nucleo C e trasporti Mac e Windows, più il backend Windows originale come riferimento |
+| `Mac` | Base `main` più app AppKit e diagnostica |
+| `Windows` | Base `main` più app WinForms e DLL del produttore |
 
-Le modifiche al protocollo condiviso vanno prima in `main`, poi riportate nei branch di piattaforma. La logica Windows esistente usa ancora i wrapper delle DLL del produttore; non è stata riscritta per chiamare il modulo C comune. Il modulo in `main` è già usato dal backend Mac per i frame e il filtro delle letture ripetute.
+Il lettore HID nativo Windows e l'helper dell'app Mac compilano lo stesso codice C per comandi, risposte, scansione combinata e filtro delle letture. I trasporti usano rispettivamente HIDAPI e IOKit. La versione WinForms esistente comunica tramite i wrapper della DLL del produttore. Il [README del lettore Windows](driver/windows/README.md) spiega come compilare e provare il percorso HID condiviso.
 
 Il [confronto con l'implementazione Windows](https://github.com/salvobunetto/R1/blob/Windows/windows/PORTING.md) distingue i comandi e i comportamenti comuni dalle parti non ancora equivalenti.
 
