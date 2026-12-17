@@ -6,7 +6,7 @@ namespace R1.Retail;
 
 public enum ReadingMode { Nfc, Rfid, Both }
 public enum TagType { Nfc, Rfid }
-public enum ReaderState { Disconnected, Connecting, Reading, Waiting, Busy }
+public enum ReaderState { Disconnected, Connecting, Reading, Waiting, Busy, Restarting, Faulted }
 public enum LogLevel { Information, Warning, Error }
 
 public sealed record ReaderOwner(string Application, int ProcessId, DateTimeOffset AcquiredAt);
@@ -55,10 +55,10 @@ public sealed class ReaderClient : IAsyncDisposable
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            bool run = connect ?? worker is not null;
+            bool run = connect ?? worker is { IsCompleted: false };
             bool modeChanged = selected.HasValue && selected.Value != mode;
             if (selected.HasValue) mode = selected.Value;
-            if (run && worker is not null && !restart && !modeChanged) return;
+            if (run && worker is { IsCompleted: false } && !restart && !modeChanged) return;
             await StopAsync().ConfigureAwait(false);
             if (run)
             {
@@ -81,12 +81,14 @@ public sealed class ReaderClient : IAsyncDisposable
             session.Dispose();
             session = null;
             worker = null;
+            SetState(ReaderState.Disconnected);
         }
     }
 
     private async Task RunAsync(ReadingMode selected, CancellationToken token)
     {
         ReaderOwner? reportedOwner = null;
+        bool retryOwnership = false;
         try
         {
             while (!token.IsCancellationRequested)
@@ -117,17 +119,8 @@ public sealed class ReaderClient : IAsyncDisposable
                     Log(LogLevel.Information, "SessionStarted", $"Sessione R1 avviata ({selected}).", current);
                     try
                     {
-                        while (!token.IsCancellationRequested)
-                        {
-                            try { await ScanAsync(selected, current, token).ConfigureAwait(false); }
-                            catch (Exception ex) when (ex is IOException or Win32Exception or InvalidOperationException
-                                                       or UnauthorizedAccessException)
-                            {
-                                Log(LogLevel.Error, "ReaderError", ex.Message, current);
-                                SetState(ReaderState.Waiting);
-                            }
-                            await Task.Delay(1500, token).ConfigureAwait(false);
-                        }
+                        await RunSessionAsync(selected, current, token).ConfigureAwait(false);
+                        return;
                     }
                     finally
                     {
@@ -138,14 +131,79 @@ public sealed class ReaderClient : IAsyncDisposable
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
                     Log(LogLevel.Error, "OwnershipError", ex.Message);
-                    SetState(ReaderState.Waiting);
+                    if (retryOwnership)
+                    {
+                        ReportRestartFailure("Impossibile acquisire la sessione R1.");
+                        return;
+                    }
+                    retryOwnership = true;
+                    AnnounceRestart();
                     await Task.Delay(1500, token).ConfigureAwait(false);
                 }
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
-        finally { SetState(ReaderState.Disconnected); }
+        finally
+        {
+            if (state != ReaderState.Faulted || token.IsCancellationRequested)
+                SetState(ReaderState.Disconnected);
+        }
     }
+
+    private async Task RunSessionAsync(ReadingMode selected, ReaderOwner owner, CancellationToken token)
+    {
+        int failures = 0;
+        ReaderState? previousWait = null;
+        while (!token.IsCancellationRequested)
+        {
+            ScanFailure failure;
+            try { failure = await ScanAsync(selected, owner, failures != 0, token).ConfigureAwait(false); }
+            catch (Exception ex) when (ex is IOException or Win32Exception or InvalidOperationException
+                                       or UnauthorizedAccessException)
+            {
+                failure = new ScanFailure("ReaderError", ex.Message);
+            }
+
+            token.ThrowIfCancellationRequested();
+            if (failure.WasReading || previousWait != failure.WaitState) failures = 0;
+            previousWait = failure.WaitState;
+            if (failures < 2)
+            {
+                Log(failure.WaitState.HasValue ? LogLevel.Warning : LogLevel.Error,
+                    failure.Code, failure.Message, failure.WaitState == ReaderState.Busy ? null : owner, failure.ExitCode);
+                failures++;
+                if (failures == 1) AnnounceRestart(owner);
+                else if (failure.WaitState is { } waiting)
+                {
+                    Log(LogLevel.Error, "ReaderStillUnavailable",
+                        "Il riavvio non ha ripristinato la lettura. Riconnessione automatica in attesa.",
+                        waiting == ReaderState.Busy ? null : owner, failure.ExitCode);
+                }
+                else
+                {
+                    ReportRestartFailure("La lettura è ferma. Usa Riavvia servizio per riprovare.", owner, failure.ExitCode);
+                    return;
+                }
+            }
+            if (failures >= 2 && failure.WaitState is { } waitState) SetState(waitState);
+            await Task.Delay(1500, token).ConfigureAwait(false);
+        }
+    }
+
+    private void AnnounceRestart(ReaderOwner? owner = null)
+    {
+        SetState(ReaderState.Restarting);
+        Log(LogLevel.Warning, "AutomaticRestart", "Tentativo di riavvio automatico del servizio R1.", owner);
+    }
+
+    private void ReportRestartFailure(string message, ReaderOwner? owner = null, int? exitCode = null)
+    {
+        SetState(ReaderState.Faulted);
+        Log(LogLevel.Error, "AutomaticRestartFailed", "Riavvio automatico non riuscito. " + message, owner, exitCode);
+    }
+
+    private sealed record ScanFailure(string Code, string Message, ReaderState? WaitState = null,
+                                      int? ExitCode = null, bool WasReading = false);
 
     private FileStream? TryAcquire()
     {
@@ -174,9 +232,10 @@ public sealed class ReaderClient : IAsyncDisposable
         catch (JsonException) { return null; } // The owner may be writing its details.
     }
 
-    private async Task ScanAsync(ReadingMode selected, ReaderOwner owner, CancellationToken token)
+    private async Task<ScanFailure> ScanAsync(ReadingMode selected, ReaderOwner owner, bool recovering,
+                                             CancellationToken token)
     {
-        SetState(ReaderState.Connecting);
+        if (!recovering) SetState(ReaderState.Connecting);
         string eventName = @"Local\R1Stop-" + Guid.NewGuid().ToString("N");
         using var stopEvent = new EventWaitHandle(false, EventResetMode.AutoReset, eventName);
         var info = new ProcessStartInfo(Path.Combine(directory, "r1-hid.exe"))
@@ -200,15 +259,28 @@ public sealed class ReaderClient : IAsyncDisposable
 
         using var helper = Process.Start(info) ?? throw new IOException("Impossibile avviare r1-hid.exe.");
         var stderr = helper.StandardError.ReadToEndAsync();
+        long? readingSince = null;
         try
         {
-            while (await helper.StandardOutput.ReadLineAsync(token).ConfigureAwait(false) is { } line)
+            using var watchdog = CancellationTokenSource.CreateLinkedTokenSource(token);
+            while (true)
             {
+                watchdog.CancelAfter(TimeSpan.FromSeconds(15));
+                string? line;
+                try { line = await helper.StandardOutput.ReadLineAsync(watchdog.Token).ConfigureAwait(false); }
+                catch (OperationCanceledException) when (!token.IsCancellationRequested)
+                {
+                    throw new IOException("Il processo del lettore non risponde da 15 secondi.");
+                }
+                watchdog.CancelAfter(Timeout.InfiniteTimeSpan);
+                if (line is null) break;
                 token.ThrowIfCancellationRequested();
                 if (line == "CONTINUOUS_READY")
                 {
+                    readingSince = Stopwatch.GetTimestamp();
                     SetState(ReaderState.Reading);
-                    Log(LogLevel.Information, "ReaderConnected", "Lettore R1 connesso.", owner);
+                    Log(LogLevel.Information, recovering ? "ReaderRecovered" : "ReaderConnected",
+                        recovering ? "Lettura ripristinata." : "Lettore R1 connesso.", owner);
                 }
                 else if (line.StartsWith("UID=", StringComparison.Ordinal))
                     Notify(TagReceived, new TagRead(TagType.Nfc, line[4..]));
@@ -223,16 +295,20 @@ public sealed class ReaderClient : IAsyncDisposable
                 }
             }
 
-            await helper.WaitForExitAsync(token).ConfigureAwait(false);
-            var (code, message, next) = helper.ExitCode switch
+            watchdog.CancelAfter(TimeSpan.FromSeconds(15));
+            try { await helper.WaitForExitAsync(watchdog.Token).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (!token.IsCancellationRequested)
             {
-                2 => ("ReaderUnavailable", "Lettore R1 assente o non accessibile.", ReaderState.Waiting),
-                5 => ("NativeReaderBusy", "Lettore occupato da un altro processo nativo R1.", ReaderState.Busy),
-                _ => ("ReaderExited", "Il processo del lettore è terminato.", ReaderState.Waiting),
+                throw new IOException("Il processo del lettore non è terminato dopo la chiusura dell'output.");
+            }
+            var (code, message, waitState) = helper.ExitCode switch
+            {
+                2 => ("ReaderUnavailable", "Lettore R1 assente o non accessibile.", (ReaderState?)ReaderState.Waiting),
+                5 => ("NativeReaderBusy", "Lettore occupato da un altro processo nativo R1.", (ReaderState?)ReaderState.Busy),
+                _ => ("ReaderExited", "Il processo del lettore è terminato.", (ReaderState?)null),
             };
-            Log(next == ReaderState.Busy || helper.ExitCode == 2 ? LogLevel.Warning : LogLevel.Error,
-                code, message, next == ReaderState.Busy ? null : owner, helper.ExitCode);
-            SetState(next);
+            bool wasReading = readingSince is { } started && Stopwatch.GetElapsedTime(started) >= TimeSpan.FromSeconds(10);
+            return new ScanFailure(code, message, waitState, helper.ExitCode, wasReading);
         }
         finally
         {
@@ -249,7 +325,7 @@ public sealed class ReaderClient : IAsyncDisposable
             }
             await drain.ConfigureAwait(false);
             var diagnostic = (await stderr.ConfigureAwait(false)).Trim();
-            if (diagnostic.Length != 0)
+            if (diagnostic.Length != 0 && (!recovering || helper.ExitCode is not (2 or 5)))
                 Log(LogLevel.Warning, "NativeDiagnostic", diagnostic, owner, helper.ExitCode);
         }
     }

@@ -1,4 +1,5 @@
 using R1KeyboardEmulator.Services;
+using R1.Retail;
 using System.Diagnostics;
 
 namespace R1KeyboardEmulator
@@ -58,7 +59,7 @@ namespace R1KeyboardEmulator
                 try { TypeText(value); }
                 catch (Exception ex) { Debug.WriteLine("Keyboard error: " + ex.Message); }
                 AppendLog(source, value);
-            }, SetStatus);
+            }, SetStatus, AppendServiceLog);
             ApplyReaderOptions();
         }
 
@@ -141,8 +142,37 @@ namespace R1KeyboardEmulator
 
         private void ShowServiceError(Exception ex)
         {
-            Debug.WriteLine("R1: " + ex.Message);
-            SetStatus("Errore servizio R1: " + ex.Message);
+            AppendServiceLog(new ReaderLog(DateTimeOffset.Now, LogLevel.Error, "CommandError", ex.Message));
+            SetStatus("Errore servizio R1 · vedi Log servizio");
+        }
+
+        private void AppendServiceLog(ReaderLog entry)
+        {
+            if (_closing || Disposing || IsDisposed) return;
+
+            string level = entry.Level switch
+            {
+                LogLevel.Error => "ERRORE",
+                LogLevel.Warning => "AVVISO",
+                _ => "INFO",
+            };
+            string owner = entry.Owner is { } current
+                ? $" · {current.Application}, PID {current.ProcessId}, sessione {current.AcquiredAt.ToLocalTime():dd/MM HH:mm:ss}"
+                : "";
+            string exit = entry.ExitCode is { } code ? $" · uscita {code}" : "";
+            textBoxServiceLog.AppendText(
+                $"{entry.Timestamp.ToLocalTime():HH:mm:ss} [{level}] {entry.Message}{owner}{exit}{Environment.NewLine}");
+
+            const int maxLogLength = 48000;
+            if (textBoxServiceLog.TextLength > maxLogLength)
+            {
+                string text = textBoxServiceLog.Text;
+                int firstLine = text.IndexOf('\n', text.Length - maxLogLength);
+                textBoxServiceLog.Select(0, firstLine + 1);
+                textBoxServiceLog.SelectedText = "";
+            }
+            textBoxServiceLog.SelectionStart = textBoxServiceLog.TextLength;
+            textBoxServiceLog.ScrollToCaret();
         }
 
         private void LoadSettingsToUi()

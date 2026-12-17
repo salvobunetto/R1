@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using R1.Retail;
 
 namespace R1KeyboardEmulator.Services;
@@ -7,7 +6,7 @@ internal sealed class SharedReader : IAsyncDisposable
 {
     private readonly ReaderClient client = new("R1 Keyboard Emulator");
 
-    public SharedReader(Action<string, string> readTag, Action<string> showStatus)
+    public SharedReader(Action<string, string> readTag, Action<string> showStatus, Action<ReaderLog> showLog)
     {
         var ui = SynchronizationContext.Current
                  ?? throw new InvalidOperationException("Il lettore deve essere creato dal thread WinForms.");
@@ -19,14 +18,11 @@ internal sealed class SharedReader : IAsyncDisposable
             ReaderState.Reading => "R1 connesso · lettura attiva",
             ReaderState.Waiting => "R1 non connesso · riconnessione automatica",
             ReaderState.Busy => "Lettore occupato · nuovo tentativo",
+            ReaderState.Restarting => "Riavvio automatico del servizio R1…",
+            ReaderState.Faulted => "Servizio fermo · vedi Log servizio",
             _ => "Servizio disconnesso",
         }), null);
-        client.LogReceived += entry =>
-        {
-            string owner = entry.Owner is { } current
-                ? $" ({current.Application}, PID {current.ProcessId})" : "";
-            Debug.WriteLine($"R1 {entry.Level} {entry.Code}: {entry.Message}{owner}");
-        };
+        client.LogReceived += entry => ui.Post(_ => showLog(entry), null);
     }
 
     public Task ConnectAsync(bool nfc, bool uhf) =>

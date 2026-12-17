@@ -38,7 +38,7 @@ await reader.ConnectAsync(ReadingMode.Both);
 | Riconnessione manuale | `ReconnectAsync()`, con l'ultima modalità impostata |
 | Chiusura di Retail | Attendi `DisposeAsync()` durante la chiusura. Il processo nativo rileva anche la terminazione del processo Retail. |
 
-`ConnectAsync` avvia i tentativi di connessione. Lo stato `Reading` conferma che il lettore è pronto. Se il lettore USB sparisce o il processo nativo termina, il client riprova finché la sessione è attiva. Le letture espongono l'UID NFC e l'EPC RFID del Core. Gli eventi sono emessi da un thread in background. Per modificare una UI, inoltrali al suo dispatcher. Evita attese sincrone dei comandi del lettore dentro un evento.
+`ConnectAsync` avvia i tentativi di connessione. Lo stato `Reading` conferma che il lettore è pronto. Un errore del processo nativo attiva un riavvio automatico (`Restarting`, log `AutomaticRestart`). Se l'errore si ripete, il client ferma la lettura e segnala `Faulted` con il log `AutomaticRestartFailed`. Retail può riprovare con `RestartAsync()`. Se il lettore USB rimane assente o occupato, il client registra il problema e continua ad attendere il lettore. Le letture espongono l'UID NFC e l'EPC RFID del Core. Gli eventi sono emessi da un thread in background. Per modificare una UI, inoltrali al suo dispatcher. Evita attese sincrone dei comandi del lettore dentro un evento.
 
 ## Proprietà e diagnostica
 

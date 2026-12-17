@@ -31,4 +31,6 @@ WinForms usa la stessa DLL del [client per Retail](Retail/README.md) per control
 
 Nella scheda **Lettura**, **Disconnetti** ferma la lettura e i tentativi automatici. **Connetti** riprende la lettura con le modalità selezionate in **Impostazioni**. **Riavvia servizio** chiude e riavvia la sessione corrente. Lo stato sopra i comandi indica quando il lettore è pronto oppure in attesa.
 
+La scheda **Log servizio** mostra problemi, tentativi di riavvio e ripristini. In caso di errore del processo di lettura l'app prova un riavvio automatico. Se l'errore si ripete, segnala il problema e ferma la lettura. Se invece il lettore USB risulta assente o occupato, la riconnessione resta attiva.
+
 La scheda **Impostazioni** salva le modalità abilitate in `%APPDATA%\R1KeyboardEmulator\reader-settings.json`. Gli intervalli e il filtro dei duplicati sono quelli del nucleo comune. Le vecchie preferenze sui ritardi vengono ignorate. Quando cambi modalità o chiudi l'app, la sessione corrente riceve il segnale di arresto e ha tempo di chiudere l'inventario UHF.

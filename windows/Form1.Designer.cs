@@ -32,6 +32,8 @@ namespace R1KeyboardEmulator
             tabControlMain = new TabControl();
             tabPageReader = new TabPage();
             tabPageSettings = new TabPage();
+            tabPageServiceLog = new TabPage();
+            textBoxServiceLog = new RichTextBox();
             listViewReadHistory = new ListView();
             columnReadTime = new ColumnHeader();
             columnReadType = new ColumnHeader();
@@ -51,6 +53,7 @@ namespace R1KeyboardEmulator
             tabControlMain.SuspendLayout();
             tabPageReader.SuspendLayout();
             tabPageSettings.SuspendLayout();
+            tabPageServiceLog.SuspendLayout();
             SuspendLayout();
             // 
             // label1
@@ -67,6 +70,7 @@ namespace R1KeyboardEmulator
             // 
             tabControlMain.Controls.Add(tabPageReader);
             tabControlMain.Controls.Add(tabPageSettings);
+            tabControlMain.Controls.Add(tabPageServiceLog);
             tabControlMain.Location = new Point(12, 36);
             tabControlMain.Name = "tabControlMain";
             tabControlMain.SelectedIndex = 0;
@@ -105,6 +109,24 @@ namespace R1KeyboardEmulator
             tabPageSettings.TabIndex = 1;
             tabPageSettings.Text = "Impostazioni";
             tabPageSettings.UseVisualStyleBackColor = true;
+            //
+            // tabPageServiceLog
+            //
+            tabPageServiceLog.Controls.Add(textBoxServiceLog);
+            tabPageServiceLog.Name = "tabPageServiceLog";
+            tabPageServiceLog.Padding = new Padding(8);
+            tabPageServiceLog.Text = "Log servizio";
+            tabPageServiceLog.UseVisualStyleBackColor = true;
+            //
+            // textBoxServiceLog
+            //
+            textBoxServiceLog.AccessibleName = "Log servizio R1";
+            textBoxServiceLog.BackColor = SystemColors.Window;
+            textBoxServiceLog.DetectUrls = false;
+            textBoxServiceLog.Dock = DockStyle.Fill;
+            textBoxServiceLog.Name = "textBoxServiceLog";
+            textBoxServiceLog.ReadOnly = true;
+            textBoxServiceLog.TabIndex = 0;
             // 
             // listViewReadHistory
             // 
@@ -300,6 +322,7 @@ namespace R1KeyboardEmulator
             tabPageReader.PerformLayout();
             tabPageSettings.ResumeLayout(false);
             tabPageSettings.PerformLayout();
+            tabPageServiceLog.ResumeLayout(false);
             ResumeLayout(false);
             PerformLayout();
         }
@@ -310,6 +333,8 @@ namespace R1KeyboardEmulator
         private TabControl tabControlMain;
         private TabPage tabPageReader;
         private TabPage tabPageSettings;
+        private TabPage tabPageServiceLog;
+        private RichTextBox textBoxServiceLog;
         private ListView listViewReadHistory;
         private ColumnHeader columnReadTime;
         private ColumnHeader columnReadType;
